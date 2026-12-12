@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -87,8 +88,30 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# Opties waarvan de waarde met een minteken kan beginnen (negatieve percentielen).
+_NUMERIC_VALUE_FLAGS = ("--percentiles", "--binary")
+_NEGATIVE_NUMBER = re.compile(r"^-\.?\d")
+
+
+def _join_negative_values(argv: list[str]) -> list[str]:
+    """argparse leest `--percentiles -20,-5,0,5,20` als twee opties. Plak een
+    waarde die met een negatief getal begint vast aan zijn optie (`--percentiles=-20,...`)."""
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in _NUMERIC_VALUE_FLAGS and i + 1 < len(argv) and _NEGATIVE_NUMBER.match(argv[i + 1]):
+            out.append(f"{arg}={argv[i + 1]}")
+            i += 2
+            continue
+        out.append(arg)
+        i += 1
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = build_parser().parse_args(_join_negative_values(list(argv)))
     try:
         return args.func(args)
     except (validation.ValidationError, MetaculusError, OSError, ValueError) as exc:
