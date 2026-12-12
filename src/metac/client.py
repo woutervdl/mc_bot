@@ -1,28 +1,335 @@
 """Client voor de Metaculus-API.
 
-Wordt in fase 1 ingevuld zodra er een bot-token is. Het token komt alleen uit
-de omgevingsvariabele METACULUS_TOKEN en wordt nooit gelogd."""
+Ids: overal waar de bot een id noemt, is dat het *post-id*: het getal in de
+URL `metaculus.com/questions/<post-id>/`. Een post bevat één vraag met een
+eigen vraag-id; dat id is alleen nodig om een voorspelling te versturen en
+zoekt de client zelf op.
+
+Authenticatie: met METACULUS_TOKEN in de omgeving stuurt de client
+`Authorization: Token <token>`. Zonder die variabele stuurt hij geen header;
+dan moet een proxy (zoals de network secret in de Claude-cloudomgeving) hem
+invoegen. Het token wordt nooit gelogd of in een foutmelding gezet.
+
+Veiligheid: de client voorspelt alleen op vragen uit de toernooien in
+MC_TOURNAMENTS (komma-gescheiden slugs of ids). Standaard is dat alleen het
+oefentoernooi `bot-testing-area`, zodat een test nooit per ongeluk in een
+echt toernooi belandt.
+"""
 
 from __future__ import annotations
 
+import json
 import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Callable
+
+from . import forecast, validation
+
+DEFAULT_BASE_URL = "https://www.metaculus.com/api"
+DEFAULT_TOURNAMENTS = ("bot-testing-area",)
+PAGE_SIZE = 100
+MAX_PAGES = 20
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+# (methode, url, headers, body) -> (status, body)
+Transport = Callable[[str, str, dict, bytes | None], tuple[int, bytes]]
 
 
-class MissingTokenError(RuntimeError):
+class MetaculusError(RuntimeError):
+    """Een fout van of bij het praten met Metaculus."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class AuthError(MetaculusError):
     pass
 
 
+class NotAllowedError(MetaculusError):
+    """Inzending op een vraag buiten de toegestane toernooien."""
+
+
+def configured_tournaments() -> tuple[str, ...]:
+    raw = os.environ.get("MC_TOURNAMENTS", "")
+    parts = tuple(p.strip() for p in raw.split(",") if p.strip())
+    return parts or DEFAULT_TOURNAMENTS
+
+
+def _urllib_transport(method: str, url: str, headers: dict, body: bytes | None) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
 class MetaculusClient:
-    def __init__(self, token: str | None = None) -> None:
-        self._token = token or os.environ.get("METACULUS_TOKEN")
-        if not self._token:
-            raise MissingTokenError("METACULUS_TOKEN ontbreekt.")
+    def __init__(
+        self,
+        token: str | None = None,
+        base_url: str | None = None,
+        tournaments: tuple[str, ...] | None = None,
+        transport: Transport | None = None,
+        retry_wait: float = 2.0,
+    ) -> None:
+        self._token = token or os.environ.get("METACULUS_TOKEN") or None
+        self.base_url = (base_url or os.environ.get("METACULUS_API_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self.tournaments = tuple(tournaments) if tournaments else configured_tournaments()
+        self._transport = transport or _urllib_transport
+        self._retry_wait = retry_wait
 
-    def open_questions(self) -> list[dict]:
-        raise NotImplementedError("Fase 1: open vragen ophalen.")
+    # ---------- HTTP ----------
 
-    def question(self, question_id: int) -> dict:
-        raise NotImplementedError("Fase 1: vraag ophalen.")
+    def _request(self, method: str, path: str, params: dict | None = None, body=None):
+        url = f"{self.base_url}/{path.lstrip('/')}"
+        if params:
+            url += "?" + urllib.parse.urlencode(params, doseq=True)
+        headers = {"Accept": "application/json", "Accept-Language": "en", "User-Agent": "mc_bot/0.1"}
+        if self._token:
+            headers["Authorization"] = f"Token {self._token}"
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
 
-    def submit(self, question_id: int, payload: dict, comment: str) -> None:
-        raise NotImplementedError("Fase 1: voorspelling en opmerking indienen.")
+        for attempt in range(3):
+            status, raw = self._transport(method, url, headers, data)
+            if status not in RETRY_STATUSES or attempt == 2:
+                break
+            time.sleep(self._retry_wait * (2**attempt))
+
+        text = raw.decode("utf-8", errors="replace") if raw else ""
+        if status in (401, 403):
+            raise AuthError(
+                f"Metaculus weigert toegang ({status}): {text[:200].rstrip('.')}. "
+                "Controleer het token: de header moet 'Authorization: Token <token>' zijn.",
+                status,
+            )
+        if status >= 400:
+            raise MetaculusError(f"{method} {path} gaf {status}: {text[:500]}", status)
+        if not text:
+            return None
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+
+    # ---------- lezen ----------
+
+    def me(self) -> dict:
+        """Het account achter het token; handig om authenticatie te testen."""
+        data = self._request("GET", "users/me/")
+        return {"id": data.get("id"), "username": data.get("username"), "is_bot": data.get("is_bot")}
+
+    def _post(self, post_id: int) -> dict:
+        return self._request("GET", f"posts/{post_id}/")
+
+    def open_questions(self, include_forecasted: bool = False) -> list[dict]:
+        """Open vragen in de ingestelde toernooien, standaard alleen die nog
+        geen voorspelling van dit account hebben."""
+        results: list[dict] = []
+        for page in range(MAX_PAGES):
+            data = self._request(
+                "GET",
+                "posts/",
+                params={
+                    "tournaments": list(self.tournaments),
+                    "statuses": "open",
+                    "limit": PAGE_SIZE,
+                    "offset": page * PAGE_SIZE,
+                    "order_by": "scheduled_close_time",
+                },
+            )
+            for post in data.get("results", []):
+                summary = summarize_post(post)
+                if summary is None:
+                    continue
+                if summary["already_forecast"] and not include_forecasted:
+                    continue
+                results.append(summary)
+            if not data.get("next"):
+                break
+        return results
+
+    def question(self, post_id: int) -> dict:
+        """Alles wat de bot over één vraag moet weten."""
+        post = self._post(post_id)
+        detail = question_detail(post)
+        if detail is None:
+            raise MetaculusError(
+                f"Post {post_id} is geen enkele vraag (groep, conditioneel of notebook); "
+                "die worden nog niet ondersteund."
+            )
+        return detail
+
+    # ---------- schrijven ----------
+
+    def submit(self, post_id: int, payload: dict, comment: str, dry_run: bool = False) -> dict:
+        """Dien een voorspelling in en plaats daarna de (privé) opmerking.
+
+        Met dry_run haalt de client de vraag op en bouwt hij alles wat hij zou
+        versturen, maar verstuurt hij niets."""
+        comment = validation.check_comment(comment)
+        post = self._post(post_id)
+        q = post.get("question")
+        if not q or "group_of_questions" in post or "conditional" in post:
+            raise MetaculusError(f"Post {post_id} is geen enkele vraag; inzending niet ondersteund.")
+        if not self.is_allowed(post):
+            raise NotAllowedError(
+                f"Post {post_id} valt buiten MC_TOURNAMENTS ({', '.join(self.tournaments)}). "
+                "Niets verstuurd."
+            )
+        if q.get("status") != "open":
+            raise MetaculusError(f"Vraag {post_id} is niet open (status: {q.get('status')}).")
+
+        body = forecast_body(q, payload)
+        comment_body = {
+            "on_post": post_id,
+            "text": comment,
+            "is_private": True,
+            "included_forecast": True,
+        }
+        summary = {"post_id": post_id, "question_id": q["id"], "type": q.get("type")}
+        if dry_run:
+            return {**summary, "dry_run": True, "forecast": _short(body), "comment_words": len(comment.split())}
+
+        self._request("POST", "questions/forecast/", body=[body])
+        try:
+            self._request("POST", "comments/create/", body=comment_body)
+        except MetaculusError as exc:
+            raise MetaculusError(
+                f"Voorspelling op {post_id} is ingediend, maar de opmerking niet: {exc}. "
+                "Plaats de opmerking opnieuw.",
+                exc.status,
+            ) from exc
+        return {**summary, "submitted": True}
+
+    def is_allowed(self, post: dict) -> bool:
+        allowed = {str(t).lower() for t in self.tournaments}
+        return bool(allowed & post_projects(post))
+
+
+# ---------- vertalen van API-JSON ----------
+
+
+def post_projects(post: dict) -> set[str]:
+    """Slugs en ids van de toernooien en reeksen waar een post in zit."""
+    projects = post.get("projects") or {}
+    found: set[str] = set()
+    for key in ("tournament", "question_series"):
+        for p in projects.get(key) or []:
+            for field in ("slug", "id"):
+                if p.get(field) is not None:
+                    found.add(str(p[field]).lower())
+    default = projects.get("default_project") or {}
+    for field in ("slug", "id"):
+        if default.get(field) is not None:
+            found.add(str(default[field]).lower())
+    return found
+
+
+def _already_forecast(q: dict) -> bool:
+    latest = (q.get("my_forecasts") or {}).get("latest")
+    return bool(latest) and not latest.get("end_time")
+
+
+def summarize_post(post: dict) -> dict | None:
+    """Korte samenvatting voor `metac open`; None voor posts die we overslaan."""
+    q = post.get("question")
+    if not q or "group_of_questions" in post or "conditional" in post or "notebook" in post:
+        return None
+    return {
+        "post_id": post["id"],
+        "question_id": q["id"],
+        "title": q.get("title") or post.get("title"),
+        "type": q.get("type"),
+        "scheduled_close_time": q.get("scheduled_close_time"),
+        "already_forecast": _already_forecast(q),
+        "url": f"https://www.metaculus.com/questions/{post['id']}/",
+    }
+
+
+def question_detail(post: dict) -> dict | None:
+    base = summarize_post(post)
+    if base is None:
+        return None
+    q = post["question"]
+    detail = {
+        **base,
+        "status": q.get("status"),
+        "description": q.get("description"),
+        "resolution_criteria": q.get("resolution_criteria"),
+        "fine_print": q.get("fine_print"),
+        "unit": q.get("unit"),
+        "open_time": q.get("open_time"),
+        "scheduled_resolve_time": q.get("scheduled_resolve_time"),
+        "tournaments": sorted(post_projects(post)),
+    }
+    if q.get("type") == "multiple_choice":
+        detail["options"] = q.get("options")
+    if q.get("type") in ("numeric", "discrete", "date"):
+        sc = q.get("scaling") or {}
+        detail["scaling"] = {
+            "range_min": sc.get("range_min"),
+            "range_max": sc.get("range_max"),
+            "zero_point": sc.get("zero_point"),
+            "open_lower_bound": q.get("open_lower_bound"),
+            "open_upper_bound": q.get("open_upper_bound"),
+        }
+    return detail
+
+
+def scaling_of(q: dict) -> forecast.Scaling:
+    sc = q.get("scaling") or {}
+    count = sc.get("inbound_outcome_count")
+    return forecast.Scaling(
+        range_min=float(sc["range_min"]),
+        range_max=float(sc["range_max"]),
+        zero_point=None if sc.get("zero_point") is None else float(sc["zero_point"]),
+        open_lower_bound=bool(q.get("open_lower_bound")),
+        open_upper_bound=bool(q.get("open_upper_bound")),
+        cdf_size=int(count) + 1 if count else forecast.DEFAULT_CDF_SIZE,
+    )
+
+
+def forecast_body(q: dict, payload: dict) -> dict:
+    """Vertaal een payload naar één element voor POST /questions/forecast/."""
+    qtype = q.get("type")
+    kind = payload.get("type")
+    body: dict = {"question": q["id"], "source": "api"}
+    if qtype == "binary":
+        if kind != "binary":
+            raise validation.ValidationError(f"Binaire vraag, maar voorspelling is '{kind}'. Gebruik --binary.")
+        body["probability_yes"] = validation.clamp_binary(payload["probability"])
+    elif qtype in ("numeric", "discrete", "date"):
+        if kind != "percentiles":
+            raise validation.ValidationError(f"Vraagtype {qtype}, maar voorspelling is '{kind}'. Gebruik --percentiles.")
+        body["continuous_cdf"] = forecast.percentiles_to_cdf(payload["values"], scaling_of(q))
+    elif qtype == "multiple_choice":
+        if kind != "options":
+            raise validation.ValidationError(f"Meerkeuzevraag, maar voorspelling is '{kind}'. Gebruik --options.")
+        expected = list(q.get("options") or [])
+        given = payload["probabilities"]
+        if set(given) != set(expected):
+            raise validation.ValidationError(
+                f"Opties kloppen niet. Verwacht precies: {expected}. Kreeg: {sorted(given)}."
+            )
+        body["probability_yes_per_category"] = validation.normalize_options(dict(given))
+    else:
+        raise validation.ValidationError(f"Vraagtype '{qtype}' wordt niet ondersteund.")
+    return body
+
+
+def _short(body: dict) -> dict:
+    """Leesbare versie van een forecast-body (een CDF van 201 getallen is te lang)."""
+    out = dict(body)
+    cdf = out.get("continuous_cdf")
+    if cdf:
+        out["continuous_cdf"] = f"{len(cdf)} punten, {cdf[0]:.4f} .. {cdf[-1]:.4f}"
+    return out

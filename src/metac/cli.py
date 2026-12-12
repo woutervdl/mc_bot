@@ -7,26 +7,20 @@ import json
 import sys
 from pathlib import Path
 
-from . import budget, validation
-from .client import MetaculusClient, MissingTokenError
+from . import budget, forecast, validation
+from .client import MetaculusClient, MetaculusError
 
 
 def _build_payload(args: argparse.Namespace) -> dict:
-    chosen = [a for a in (args.binary, args.percentiles, args.options) if a is not None]
-    if len(chosen) != 1:
-        raise validation.ValidationError(
-            "Geef precies één van --binary, --percentiles of --options."
-        )
-    if args.binary is not None:
-        return {"type": "binary", "probability": validation.clamp_binary(args.binary)}
+    percentiles = None
     if args.percentiles is not None:
-        values = [float(x) for x in args.percentiles.split(",")]
-        return {"type": "percentiles", "values": validation.validate_percentiles(values)}
-    probs = {}
-    for part in args.options.split(";"):
-        name, _, value = part.partition("=")
-        probs[name.strip()] = float(value)
-    return {"type": "options", "probabilities": validation.normalize_options(probs)}
+        percentiles = [float(x) for x in args.percentiles.split(",")]
+    options = forecast.parse_options(args.options) if args.options is not None else None
+    return forecast.build_payload(binary=args.binary, percentiles=percentiles, options=options)
+
+
+def _print(data) -> None:
+    print(json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
@@ -35,8 +29,11 @@ def cmd_submit(args: argparse.Namespace) -> int:
     if args.dry_run:
         print(json.dumps({"question": args.id, "payload": payload, "comment_words": len(comment.split())}))
         return 0
-    MetaculusClient().submit(args.id, payload, comment)
-    print(f"Ingediend: vraag {args.id}")
+    result = MetaculusClient().submit(args.id, payload, comment, dry_run=args.preview)
+    if args.preview:
+        _print(result)
+    else:
+        print(f"Ingediend: vraag {args.id}")
     return 0
 
 
@@ -45,13 +42,18 @@ def cmd_budget(_: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_open(_: argparse.Namespace) -> int:
-    print(json.dumps(MetaculusClient().open_questions(), indent=2))
+def cmd_open(args: argparse.Namespace) -> int:
+    _print(MetaculusClient().open_questions(include_forecasted=args.all))
     return 0
 
 
 def cmd_show(args: argparse.Namespace) -> int:
-    print(json.dumps(MetaculusClient().question(args.id), indent=2))
+    _print(MetaculusClient().question(args.id))
+    return 0
+
+
+def cmd_whoami(_: argparse.Namespace) -> int:
+    _print(MetaculusClient().me())
     return 0
 
 
@@ -60,19 +62,27 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("budget", help="Aantal vragen dat deze run mag verwerken").set_defaults(func=cmd_budget)
-    sub.add_parser("open", help="Open vragen zonder voorspelling").set_defaults(func=cmd_open)
+    sub.add_parser("whoami", help="Test de verbinding: welk account hoort bij het token").set_defaults(
+        func=cmd_whoami
+    )
+    open_ = sub.add_parser("open", help="Open vragen zonder voorspelling (toernooien uit MC_TOURNAMENTS)")
+    open_.add_argument("--all", action="store_true", help="Ook vragen die al een voorspelling hebben")
+    open_.set_defaults(func=cmd_open)
 
     show = sub.add_parser("show", help="Eén vraag tonen")
-    show.add_argument("id", type=int)
+    show.add_argument("id", type=int, help="Post-id, het getal in metaculus.com/questions/<id>/")
     show.set_defaults(func=cmd_show)
 
     submit = sub.add_parser("submit", help="Voorspelling met opmerking indienen")
-    submit.add_argument("id", type=int)
+    submit.add_argument("id", type=int, help="Post-id")
     submit.add_argument("--binary", type=float)
     submit.add_argument("--percentiles", help="P5,P25,P50,P75,P95")
     submit.add_argument("--options", help="optie=kans; optie=kans")
     submit.add_argument("--comment-file", required=True)
-    submit.add_argument("--dry-run", action="store_true", help="Alleen valideren, niets versturen")
+    submit.add_argument("--dry-run", action="store_true", help="Alleen lokaal valideren, geen netwerk")
+    submit.add_argument(
+        "--preview", action="store_true", help="Vraag ophalen en inzending opbouwen, maar niets versturen"
+    )
     submit.set_defaults(func=cmd_submit)
     return parser
 
@@ -81,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (validation.ValidationError, MissingTokenError, NotImplementedError) as exc:
+    except (validation.ValidationError, MetaculusError, OSError, ValueError) as exc:
         print(f"Fout: {exc}", file=sys.stderr)
         return 1
 

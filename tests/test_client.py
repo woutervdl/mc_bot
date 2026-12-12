@@ -1,0 +1,197 @@
+import pytest
+
+from metac import forecast
+from metac.client import AuthError, MetaculusClient, MetaculusError, NotAllowedError
+from metac.validation import ValidationError
+
+from conftest import NUMERIC_FIELDS, make_post
+
+COMMENT = "This forecast rests on a base rate and recent news. " * 6
+
+
+def client(fake, **kw):
+    return MetaculusClient(transport=fake, retry_wait=0, **kw)
+
+
+# ---------- authenticatie ----------
+
+
+def test_token_header_when_env_set(fake, monkeypatch):
+    monkeypatch.setenv("METACULUS_TOKEN", "abc")
+    fake.add("GET", "/users/me/", {"id": 1, "username": "bot", "is_bot": True})
+    assert client(fake).me()["username"] == "bot"
+    assert fake.calls[0]["headers"]["Authorization"] == "Token abc"
+
+
+def test_no_header_without_token_so_proxy_can_inject(fake, monkeypatch):
+    monkeypatch.delenv("METACULUS_TOKEN", raising=False)
+    fake.add("GET", "/users/me/", {"id": 1, "username": "bot"})
+    client(fake).me()
+    assert "Authorization" not in fake.calls[0]["headers"]
+
+
+def test_403_becomes_auth_error_without_leaking_token(fake, monkeypatch):
+    monkeypatch.setenv("METACULUS_TOKEN", "geheim123")
+    fake.add("GET", "/users/me/", {"detail": "only available to authenticated users"}, status=403)
+    with pytest.raises(AuthError) as exc:
+        client(fake).me()
+    assert "geheim123" not in str(exc.value)
+
+
+def test_retries_on_429(fake):
+    fake.add("GET", "/users/me/", {"detail": "slow down"}, status=429)
+    fake.add("GET", "/users/me/", {"id": 1, "username": "bot"})
+    assert client(fake).me()["id"] == 1
+    assert len(fake.calls) == 2
+
+
+# ---------- open vragen ----------
+
+
+def test_open_questions_filters_and_pages(fake):
+    done = make_post(102, 202, my_forecasts={"latest": {"end_time": None, "forecast_values": [0.6, 0.4]}})
+    group = {"id": 103, "group_of_questions": {"questions": []}, "projects": {}}
+    fake.add("GET", "/posts/", {"results": [make_post(101, 201), done, group], "next": "page2"})
+    fake.add("GET", "/posts/", {"results": [make_post(104, 204, qtype="numeric", **NUMERIC_FIELDS)], "next": None})
+
+    result = client(fake).open_questions()
+
+    assert [q["post_id"] for q in result] == [101, 104]
+    assert result[1]["type"] == "numeric"
+    q = fake.calls[0]["query"]
+    assert "tournaments=bot-testing-area" in q and "statuses=open" in q
+    assert "offset=100" in fake.calls[1]["query"]
+
+
+def test_open_questions_uses_env_tournaments(fake, monkeypatch):
+    monkeypatch.setenv("MC_TOURNAMENTS", "minibench, 33121")
+    fake.add("GET", "/posts/", {"results": [], "next": None})
+    client(fake).open_questions()
+    q = fake.calls[0]["query"]
+    assert "tournaments=minibench" in q and "tournaments=33121" in q
+
+
+def test_withdrawn_forecast_counts_as_open(fake):
+    withdrawn = make_post(105, 205, my_forecasts={"latest": {"end_time": "2026-12-01T00:00:00Z"}})
+    fake.add("GET", "/posts/", {"results": [withdrawn], "next": None})
+    assert [q["post_id"] for q in client(fake).open_questions()] == [105]
+
+
+def test_question_detail_numeric(fake):
+    fake.add("GET", "/posts/104/", make_post(104, 204, qtype="numeric", unit="°C", **NUMERIC_FIELDS))
+    d = client(fake).question(104)
+    assert d["question_id"] == 204
+    assert d["scaling"]["open_upper_bound"] is True
+    assert "bot-testing-area" in d["tournaments"]
+
+
+def test_question_rejects_group(fake):
+    fake.add("GET", "/posts/103/", {"id": 103, "group_of_questions": {}, "projects": {}})
+    with pytest.raises(MetaculusError):
+        client(fake).question(103)
+
+
+# ---------- indienen ----------
+
+
+def test_submit_binary_sends_forecast_then_private_comment(fake):
+    fake.add("GET", "/posts/101/", make_post(101, 201))
+    fake.add("POST", "/questions/forecast/", b"")
+    fake.add("POST", "/comments/create/", {"id": 9})
+
+    result = client(fake).submit(101, {"type": "binary", "probability": 0.999}, COMMENT)
+
+    assert result["submitted"] is True
+    order = [c["path"] for c in fake.calls if c["method"] == "POST"]
+    assert order == ["/questions/forecast/", "/comments/create/"]
+    body = fake.posted("/questions/forecast/")[0]["json"]
+    assert body == [{"question": 201, "source": "api", "probability_yes": 0.98}]
+    comment = fake.posted("/comments/create/")[0]["json"]
+    assert comment["on_post"] == 101 and comment["is_private"] and comment["included_forecast"]
+
+
+def test_submit_refuses_tournament_outside_allowlist(fake):
+    fake.add("GET", "/posts/101/", make_post(101, 201, tournament="fall-futureeval-2026"))
+    with pytest.raises(NotAllowedError):
+        client(fake).submit(101, {"type": "binary", "probability": 0.4}, COMMENT)
+    assert not fake.posted("/questions/forecast/")
+
+
+def test_submit_allowed_by_tournament_id(fake):
+    fake.add("GET", "/posts/101/", make_post(101, 201, tournament="minibench"))
+    fake.add("POST", "/questions/forecast/", b"")
+    fake.add("POST", "/comments/create/", {})
+    client(fake, tournaments=("32506",)).submit(101, {"type": "binary", "probability": 0.4}, COMMENT)
+    assert fake.posted("/questions/forecast/")
+
+
+def test_submit_rejects_short_comment_before_any_request(fake):
+    with pytest.raises(ValidationError):
+        client(fake).submit(101, {"type": "binary", "probability": 0.4}, "too short")
+    assert fake.calls == []
+
+
+def test_submit_rejects_closed_question(fake):
+    fake.add("GET", "/posts/101/", make_post(101, 201, status="closed"))
+    with pytest.raises(MetaculusError):
+        client(fake).submit(101, {"type": "binary", "probability": 0.4}, COMMENT)
+    assert not fake.posted("/questions/forecast/")
+
+
+def test_submit_type_mismatch(fake):
+    fake.add("GET", "/posts/101/", make_post(101, 201))
+    with pytest.raises(ValidationError):
+        client(fake).submit(101, {"type": "percentiles", "values": [1, 2, 3, 4, 5]}, COMMENT)
+
+
+def test_submit_preview_sends_nothing(fake):
+    fake.add("GET", "/posts/104/", make_post(104, 204, qtype="numeric", **NUMERIC_FIELDS))
+    result = client(fake).submit(104, {"type": "percentiles", "values": [10, 20, 30, 40, 60]}, COMMENT, dry_run=True)
+    assert result["dry_run"] is True
+    assert "201 punten" in result["forecast"]["continuous_cdf"]
+    assert [c["method"] for c in fake.calls] == ["GET"]
+
+
+def test_submit_numeric_sends_valid_cdf(fake):
+    fake.add("GET", "/posts/104/", make_post(104, 204, qtype="numeric", **NUMERIC_FIELDS))
+    fake.add("POST", "/questions/forecast/", b"")
+    fake.add("POST", "/comments/create/", {})
+    client(fake).submit(104, {"type": "percentiles", "values": [10, 20, 30, 40, 60]}, COMMENT)
+    cdf = fake.posted("/questions/forecast/")[0]["json"][0]["continuous_cdf"]
+    assert len(cdf) == 201 and cdf[0] == 0.0 and cdf[-1] < 1.0
+
+
+def test_submit_multiple_choice_requires_exact_options(fake):
+    post = make_post(106, 206, qtype="multiple_choice", options=["A", "B", "C"])
+    fake.add("GET", "/posts/106/", post)
+    with pytest.raises(ValidationError):
+        client(fake).submit(106, {"type": "options", "probabilities": {"A": 0.5, "B": 0.5}}, COMMENT)
+
+    fake.add("POST", "/questions/forecast/", b"")
+    fake.add("POST", "/comments/create/", {})
+    client(fake).submit(106, {"type": "options", "probabilities": {"A": 0.7, "B": 0.3, "C": 0.0}}, COMMENT)
+    sent = fake.posted("/questions/forecast/")[0]["json"][0]["probability_yes_per_category"]
+    assert sent["C"] >= 0.0099 and abs(sum(sent.values()) - 1) < 1e-9
+
+
+def test_comment_failure_is_reported_clearly(fake):
+    fake.add("GET", "/posts/101/", make_post(101, 201))
+    fake.add("POST", "/questions/forecast/", b"")
+    fake.add("POST", "/comments/create/", {"detail": "boom"}, status=400)
+    with pytest.raises(MetaculusError, match="opmerking niet"):
+        client(fake).submit(101, {"type": "binary", "probability": 0.4}, COMMENT)
+
+
+def test_discrete_uses_inbound_outcome_count(fake):
+    fields = {
+        "scaling": {"range_min": -0.5, "range_max": 10.5, "zero_point": None, "inbound_outcome_count": 11},
+        "open_lower_bound": False,
+        "open_upper_bound": False,
+    }
+    fake.add("GET", "/posts/107/", make_post(107, 207, qtype="discrete", **fields))
+    fake.add("POST", "/questions/forecast/", b"")
+    fake.add("POST", "/comments/create/", {})
+    client(fake).submit(107, {"type": "percentiles", "values": [1, 3, 4, 6, 9]}, COMMENT)
+    cdf = fake.posted("/questions/forecast/")[0]["json"][0]["continuous_cdf"]
+    assert len(cdf) == 12
+    forecast.check_cdf(cdf, forecast.Scaling(-0.5, 10.5, None, False, False, 12))
