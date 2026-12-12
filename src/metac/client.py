@@ -146,14 +146,17 @@ class MetaculusClient:
                     "order_by": "scheduled_close_time",
                 },
             )
-            for post in data.get("results", []):
+            posts = data.get("results", [])
+            for post in posts:
                 summary = summarize_post(post)
                 if summary is None:
                     continue
                 if summary["already_forecast"] and not include_forecasted:
                     continue
                 results.append(summary)
-            if not data.get("next"):
+            # Metaculus geeft ook bij een lege pagina nog een `next`-link terug;
+            # alleen daarop vertrouwen bladert door tot de rate limit (429).
+            if not posts or not data.get("next"):
                 break
         return results
 
