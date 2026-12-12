@@ -26,10 +26,14 @@ def test_submit_needs_exactly_one_forecast(tmp_path):
     assert rc == 1
 
 
-def test_real_submit_without_token_fails_cleanly(tmp_path, monkeypatch):
+def test_real_submit_auth_failure_fails_cleanly(tmp_path, monkeypatch, capsys):
+    from metac import client as client_mod
+
     monkeypatch.delenv("METACULUS_TOKEN", raising=False)
+    monkeypatch.setattr(client_mod, "_urllib_transport", lambda *a: (403, b'{"detail": "no auth"}'))
     rc = main(["submit", "1", "--binary", "0.5", "--comment-file", _comment(tmp_path)])
     assert rc == 1
+    assert "Token" in capsys.readouterr().err
 
 
 def test_budget_from_env(monkeypatch, capsys):

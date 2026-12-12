@@ -1,0 +1,70 @@
+"""MCP-server: een dunne laag over MetaculusClient, met dezelfde regels als de CLI.
+
+Starten: `metac-mcp` (stdio). Vereist de extra `mcp`: pip install -e ".[mcp]".
+Alle validatie zit in `forecast`, `validation` en de client; deze laag vertaalt
+alleen tool-aanroepen naar die functies.
+"""
+
+from __future__ import annotations
+
+from . import budget, forecast
+from .client import MetaculusClient
+
+INSTRUCTIONS = (
+    "Tools voor Metaculus-vragen. Ids zijn post-ids (het getal in metaculus.com/questions/<id>/). "
+    "Elke inzending heeft een Engelse opmerking van minstens 40 woorden nodig die de echte redenering "
+    "weergeeft. Binaire kansen worden begrensd op 2%-98%."
+)
+
+
+def _client() -> MetaculusClient:
+    return MetaculusClient()
+
+
+def tool_budget() -> int:
+    """Hoeveel vragen deze run hooguit mag verwerken."""
+    return budget.questions_allowed()
+
+
+def tool_open_questions(include_forecasted: bool = False) -> list[dict]:
+    """Open vragen in de ingestelde toernooien, standaard zonder de al voorspelde."""
+    return _client().open_questions(include_forecasted=include_forecasted)
+
+
+def tool_get_question(post_id: int) -> dict:
+    """Volledige tekst en metadata van één vraag."""
+    return _client().question(post_id)
+
+
+def tool_submit_forecast(
+    post_id: int,
+    comment: str,
+    probability: float | None = None,
+    percentiles: list[float] | None = None,
+    options: dict[str, float] | None = None,
+    preview: bool = False,
+) -> dict:
+    """Dien een voorspelling met opmerking in. Geef precies één van:
+    probability (binair), percentiles ([P5, P25, P50, P75, P95]) of options ({optie: kans}).
+    Met preview=True wordt alles opgebouwd maar niets verstuurd."""
+    payload = forecast.build_payload(binary=probability, percentiles=percentiles, options=options)
+    return _client().submit(post_id, payload, comment, dry_run=preview)
+
+
+def build_server():
+    from mcp.server import MCPServer
+
+    server = MCPServer(name="metac", instructions=INSTRUCTIONS)
+    server.tool(name="budget")(tool_budget)
+    server.tool(name="open_questions")(tool_open_questions)
+    server.tool(name="get_question")(tool_get_question)
+    server.tool(name="submit_forecast")(tool_submit_forecast)
+    return server
+
+
+def main() -> None:
+    build_server().run("stdio")
+
+
+if __name__ == "__main__":
+    main()

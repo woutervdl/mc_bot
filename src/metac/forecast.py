@@ -1,0 +1,255 @@
+"""Van een voorspelling uit de CLI of MCP naar het formaat dat Metaculus wil.
+
+Alles hier is pure rekenkunde zonder netwerk, zodat het volledig te testen is.
+
+Payload-vormen (vraagtype-onafhankelijk, zoals de bot ze opgeeft):
+    {"type": "binary", "probability": 0.37}
+    {"type": "percentiles", "values": [p5, p25, p50, p75, p95]}
+    {"type": "options", "probabilities": {"optie": kans, ...}}
+
+Metaculus wil voor numerieke, discrete en datumvragen een volledige CDF
+(201 punten, of minder bij discrete vragen). `percentiles_to_cdf` bouwt die
+uit vijf percentielen, naar het voorbeeld van Metaculus' eigen
+forecasting-tools, maar zonder numpy.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from . import validation
+
+PERCENTILE_LEVELS = (0.05, 0.25, 0.50, 0.75, 0.95)
+DEFAULT_CDF_SIZE = 201
+MAX_PMF_DEFAULT = 0.2  # maximale stap per bucket bij 200 buckets
+MIN_STEP_TOTAL = 0.01  # minimale totale "vloer" die over alle buckets wordt verdeeld
+OPEN_BOUND_MIN_MASS = 0.001
+
+
+def build_payload(
+    binary: float | None = None,
+    percentiles: list[float] | None = None,
+    options: dict[str, float] | None = None,
+) -> dict:
+    """Maak een gevalideerde payload van precies één soort voorspelling."""
+    chosen = [a for a in (binary, percentiles, options) if a is not None]
+    if len(chosen) != 1:
+        raise validation.ValidationError(
+            "Geef precies één van --binary, --percentiles of --options."
+        )
+    if binary is not None:
+        return {"type": "binary", "probability": validation.clamp_binary(binary)}
+    if percentiles is not None:
+        return {"type": "percentiles", "values": validation.validate_percentiles(list(percentiles))}
+    return {"type": "options", "probabilities": validation.normalize_options(dict(options or {}))}
+
+
+def parse_options(text: str) -> dict[str, float]:
+    """'Ja=0.6; Nee=0.4' -> {'Ja': 0.6, 'Nee': 0.4}."""
+    probs: dict[str, float] = {}
+    for part in text.split(";"):
+        if not part.strip():
+            continue
+        name, sep, value = part.rpartition("=")
+        if not sep or not name.strip():
+            raise validation.ValidationError(f"Optie '{part.strip()}' heeft niet de vorm naam=kans.")
+        probs[name.strip()] = float(value)
+    return probs
+
+
+@dataclass(frozen=True)
+class Scaling:
+    """De x-as van een continue vraag, zoals Metaculus die beschrijft."""
+
+    range_min: float
+    range_max: float
+    zero_point: float | None
+    open_lower_bound: bool
+    open_upper_bound: bool
+    cdf_size: int = DEFAULT_CDF_SIZE
+
+    def __post_init__(self) -> None:
+        if not self.range_max > self.range_min:
+            raise validation.ValidationError("range_max moet groter zijn dan range_min.")
+        if self.cdf_size < 3:
+            raise validation.ValidationError(f"CDF-grootte {self.cdf_size} is te klein.")
+        if self.zero_point is not None and self.range_min <= self.zero_point <= self.range_max:
+            raise validation.ValidationError("zero_point ligt binnen het bereik; ongeldige log-schaal.")
+
+    def to_location(self, value: float) -> float:
+        """Echte waarde -> positie op de as (0 = range_min, 1 = range_max)."""
+        lo, hi, zp = self.range_min, self.range_max, self.zero_point
+        if zp is None:
+            return (value - lo) / (hi - lo)
+        ratio = (hi - zp) / (lo - zp)
+        inner = (value - lo) * (ratio - 1) + (hi - lo)
+        if inner <= 0:
+            return -math.inf
+        return (math.log(inner) - math.log(hi - lo)) / math.log(ratio)
+
+    def to_value(self, location: float) -> float:
+        lo, hi, zp = self.range_min, self.range_max, self.zero_point
+        if zp is None:
+            return lo + (hi - lo) * location
+        ratio = (hi - zp) / (lo - zp)
+        return lo + (hi - lo) * (ratio**location - 1) / (ratio - 1)
+
+
+def _anchor_points(values: list[float], s: Scaling) -> list[tuple[float, float]]:
+    """(positie, cumulatieve kans)-punten, inclusief de grenzen van de vraag."""
+    span = s.range_max - s.range_min
+    buffer = 1.0 if span > 100 else 0.01 * span
+    adjusted = []
+    for level, value in zip(PERCENTILE_LEVELS, values):
+        if not s.open_lower_bound and value <= s.range_min + buffer:
+            value = s.range_min + buffer
+        if not s.open_upper_bound and value >= s.range_max - buffer:
+            value = s.range_max - buffer
+        adjusted.append((level, value))
+
+    points = [(level, s.to_location(v)) for level, v in adjusted]
+    if not all(math.isfinite(loc) for _, loc in points):
+        raise validation.ValidationError("Percentiel ligt onder het nulpunt van de log-schaal.")
+    if s.open_lower_bound:
+        if points[0][1] > 0:
+            points.insert(0, (points[0][0] / 2, 0.0))
+    else:
+        points.insert(0, (0.0, 0.0))
+    if s.open_upper_bound:
+        if points[-1][1] < 1:
+            points.append((1 - (1 - points[-1][0]) / 2, 1.0))
+    else:
+        points.append((1.0, 1.0))
+
+    # Strikt oplopende posities. Vallen twee punten samen (bijv. door de
+    # buffer bij een gesloten grens), dan telt de hoogste kans.
+    merged: list[tuple[float, float]] = []
+    for level, loc in points:
+        if merged and loc <= merged[-1][0]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], level))
+        else:
+            merged.append((loc, level))
+    if len(merged) < 2:
+        raise validation.ValidationError("Percentielen vallen allemaal samen; kan geen CDF maken.")
+    return merged
+
+
+def _interpolate(points: list[tuple[float, float]], x: float) -> float:
+    """Lineair interpoleren, en lineair doortrekken buiten de punten."""
+    if x <= points[0][0]:
+        (x0, y0), (x1, y1) = points[0], points[1]
+    elif x >= points[-1][0]:
+        (x0, y0), (x1, y1) = points[-2], points[-1]
+    else:
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            if x0 <= x <= x1:
+                break
+    y = y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return min(max(y, 0.0), 1.0)
+
+
+def max_pmf(cdf_size: int) -> float:
+    return MAX_PMF_DEFAULT * (DEFAULT_CDF_SIZE - 1) / (cdf_size - 1)
+
+
+def _standardize(cdf: list[float], s: Scaling) -> list[float]:
+    """Breng een ruwe CDF binnen de regels van Metaculus.
+
+    - geen kans buiten een gesloten grens, minstens 0,1% buiten een open grens;
+    - elke stap minstens een klein beetje omhoog;
+    - geen enkele stap groter dan de maximale bucket-kans.
+    """
+    n = len(cdf)
+    lower_open, upper_open = s.open_lower_bound, s.open_upper_bound
+    base = 0.0 if lower_open else cdf[0]
+    top = 1.0 if upper_open else cdf[-1]
+    mass = top - base
+    if mass <= 0:
+        raise validation.ValidationError("Geen kans binnen het bereik van de vraag.")
+
+    def floor(f: float, loc: float) -> float:
+        r = (f - base) / mass
+        if lower_open and upper_open:
+            return 0.988 * r + 0.01 * loc + 0.001
+        if lower_open:
+            return 0.989 * r + 0.01 * loc + 0.001
+        if upper_open:
+            return 0.989 * r + 0.01 * loc
+        return 0.99 * r + 0.01 * loc
+
+    cdf = [floor(f, i / (n - 1)) for i, f in enumerate(cdf)]
+
+    # Begrens de stappen in pmf-ruimte. pmf[0] = kans onder de grens,
+    # pmf[-1] = kans boven de grens; die blijven staan.
+    pmf = [cdf[0]] + [b - a for a, b in zip(cdf, cdf[1:])] + [1.0 - cdf[-1]]
+    inner = pmf[1:-1]
+    cap = max_pmf(n) * 0.95
+
+    def capped_sum(scale: float) -> float:
+        return pmf[0] + sum(min(cap, scale * p) for p in inner) + pmf[-1]
+
+    lo = hi = 1.0
+    for _ in range(100):
+        if capped_sum(hi) >= 1.0:
+            break
+        hi *= 1.2
+    else:
+        raise validation.ValidationError("Kan de CDF niet binnen de regels brengen.")
+    scale = hi
+    for _ in range(100):
+        scale = 0.5 * (lo + hi)
+        total = capped_sum(scale)
+        if total < 1.0:
+            lo = scale
+        else:
+            hi = scale
+        if total == 1.0 or hi - lo < 2e-5:
+            break
+    capped = [min(cap, scale * p) for p in inner]
+    target = cdf[-1] - cdf[0]
+    factor = target / sum(capped)
+    capped = [p * factor for p in capped]
+
+    out = [cdf[0]]
+    for p in capped:
+        out.append(out[-1] + p)
+    return [round(v, 10) for v in out]
+
+
+def percentiles_to_cdf(values: list[float], s: Scaling) -> list[float]:
+    """Vijf percentielen (P5..P95) -> CDF van `s.cdf_size` punten."""
+    validation.validate_percentiles(list(values))
+    points = _anchor_points(list(values), s)
+    n = s.cdf_size
+    raw = [_interpolate(points, i / (n - 1)) for i in range(n)]
+    for i in range(1, n):  # monotoon maken vóór standaardiseren
+        raw[i] = max(raw[i], raw[i - 1])
+    cdf = _standardize(raw, s)
+    check_cdf(cdf, s)
+    return cdf
+
+
+def check_cdf(cdf: list[float], s: Scaling) -> None:
+    """Laatste controle op de regels die Metaculus aan een CDF stelt."""
+    n = len(cdf)
+    if n != s.cdf_size:
+        raise validation.ValidationError(f"CDF heeft {n} punten, verwacht {s.cdf_size}.")
+    min_step = MIN_STEP_TOTAL / (n - 1)
+    cap = max_pmf(n)
+    for i, (a, b) in enumerate(zip(cdf, cdf[1:])):
+        step = b - a
+        if step < min_step - 1e-9:
+            raise validation.ValidationError(f"CDF stijgt te weinig bij stap {i}: {step}.")
+        if step > cap + 1e-9:
+            raise validation.ValidationError(f"CDF stijgt te veel bij stap {i}: {step}.")
+    if s.open_lower_bound:
+        if cdf[0] < OPEN_BOUND_MIN_MASS - 1e-9:
+            raise validation.ValidationError("Open ondergrens heeft te weinig kans eronder.")
+    elif abs(cdf[0]) > 1e-9:
+        raise validation.ValidationError("Gesloten ondergrens, maar CDF begint niet op 0.")
+    if s.open_upper_bound:
+        if cdf[-1] > 1 - OPEN_BOUND_MIN_MASS + 1e-9:
+            raise validation.ValidationError("Open bovengrens heeft te weinig kans erboven.")
+    elif abs(cdf[-1] - 1) > 1e-9:
+        raise validation.ValidationError("Gesloten bovengrens, maar CDF eindigt niet op 1.")
