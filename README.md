@@ -24,6 +24,14 @@ pytest -q
 metac submit 1 --binary 0.4 --comment-file opmerking.md --dry-run
 ```
 
+Of in Docker (zie `Dockerfile`; VS Code kan ook `.devcontainer/` openen):
+
+```bash
+docker build -t mc_bot-dev .
+docker run --rm mc_bot-dev                                  # tests
+docker run --rm --env-file .env mc_bot-dev metac whoami     # CLI
+```
+
 Zet je token in `.env` (zie `.env.example`). Dat bestand wordt nooit gecommit.
 In de Claude-cloudomgeving staat het token als network secret voor
 `www.metaculus.com`, header `Authorization`, met als waarde `Token <token>`.
