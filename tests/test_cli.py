@@ -40,3 +40,12 @@ def test_budget_from_env(monkeypatch, capsys):
     monkeypatch.setenv("MC_MAX_QUESTIONS_PER_RUN", "2")
     assert main(["budget"]) == 0
     assert capsys.readouterr().out.strip() == "2"
+
+
+def test_submit_accepts_negative_percentiles_without_equals(tmp_path, capsys):
+    # Zonder "=" las argparse "-20,..." als een onbekende optie.
+    rc = main(
+        ["submit", "1", "--percentiles", "-20,-8,-3,1,9", "--comment-file", _comment(tmp_path), "--dry-run"]
+    )
+    assert rc == 0
+    assert capsys.readouterr().out
