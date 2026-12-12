@@ -63,6 +63,15 @@ def test_open_questions_filters_and_pages(fake):
     assert "offset=100" in fake.calls[1]["query"]
 
 
+def test_open_questions_stops_on_empty_page_despite_next(fake):
+    # Metaculus zet `next` ook als er geen resultaten meer zijn.
+    fake.add("GET", "/posts/", {"results": [make_post(101, 201)], "next": "page2"})
+    fake.add("GET", "/posts/", {"results": [], "next": "page3"})
+    result = client(fake).open_questions()
+    assert [q["post_id"] for q in result] == [101]
+    assert len(fake.calls) == 2
+
+
 def test_open_questions_uses_env_tournaments(fake, monkeypatch):
     monkeypatch.setenv("MC_TOURNAMENTS", "minibench, 33121")
     fake.add("GET", "/posts/", {"results": [], "next": None})
