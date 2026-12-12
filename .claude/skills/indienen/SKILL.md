@@ -14,7 +14,9 @@ description: Dien een gekalibreerde voorspelling in op Metaculus met een opmerki
    ```
    metac submit <id> --binary 0.37 --comment-file /tmp/comment-<id>.md
    ```
-   (of `--percentiles` / `--options`, zie `metac submit --help`).
+   (of `--percentiles P5,P25,P50,P75,P95` / `--options`, zie `metac submit --help`).
+   Negatieve percentielen mogen gewoon (`--percentiles -20,-8,-3,1,9`); de CLI vangt het minteken op.
+   Gebruik voor numerieke vragen eerst `--preview` om de CDF te controleren.
 3. Faalt de inzending, probeer het één keer opnieuw. Faalt hij weer, noteer de fout in het logboek en ga door met de volgende vraag.
 4. Voeg een regel toe aan `notes/logboek/<jjjj-mm>.md`:
    ```
