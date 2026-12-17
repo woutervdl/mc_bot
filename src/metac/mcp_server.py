@@ -36,10 +36,21 @@ def tool_get_question(post_id: int) -> dict:
     return _client().question(post_id)
 
 
+def tool_staff_comments(post_id: int, limit: int = 10) -> list[dict]:
+    """Opmerkingen van Metaculus-medewerkers bij een vraag: verduidelijkingen over de resolutie."""
+    return _client().staff_comments(post_id, limit=limit)
+
+
 def tool_search_news(query: str, days: int = 30, limit: int = 10) -> list[dict]:
     """Recente nieuwsartikelen (kop, url, datum, bron) uit de ingestelde nieuwsbron.
     Open een artikel zelf voordat je het als bron noemt."""
     return [a.to_dict() for a in news.search(query, days=days, limit=limit)]
+
+
+def tool_my_results(since: str | None = None, limit: int = 20) -> list[dict]:
+    """Uitgekomen vragen waarop de bot voorspelde, met uitkomst en score.
+    since: alleen vragen uitgekomen op of na deze datum (JJJJ-MM-DD)."""
+    return _client().my_results(since=since, limit=limit)
 
 
 def tool_submit_forecast(
@@ -64,7 +75,9 @@ def build_server():
     server.tool(name="budget")(tool_budget)
     server.tool(name="open_questions")(tool_open_questions)
     server.tool(name="get_question")(tool_get_question)
+    server.tool(name="staff_comments")(tool_staff_comments)
     server.tool(name="search_news")(tool_search_news)
+    server.tool(name="my_results")(tool_my_results)
     server.tool(name="submit_forecast")(tool_submit_forecast)
     return server
 

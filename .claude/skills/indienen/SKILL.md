@@ -19,7 +19,14 @@ description: Dien een gekalibreerde voorspelling in op Metaculus met een opmerki
    Negatieve percentielen mogen gewoon (`--percentiles -20,-8,-3,1,9`); de CLI vangt het minteken op.
    Gebruik voor numerieke vragen eerst `--preview` om de CDF te controleren.
 3. Faalt de inzending, probeer het één keer opnieuw. Faalt hij weer, noteer de fout in het logboek en ga door met de volgende vraag.
-4. Voeg een regel toe aan `notes/logboek/<jjjj-mm>.md`:
+4. Log de schattingen machineleesbaar, zodat we later elke rol apart kunnen scoren. Schrijf `/tmp/log-<id>.json`:
+   ```json
+   {"post_id": 43327, "type": "binary", "variant": "rollen-v1",
+    "estimates": {"buitenkant": 0.03, "binnenkant": 0.02, "tegenspraak": 0.05},
+    "final": 0.03}
+   ```
+   `type` zoals in `metac show`; waarden zoals bij `metac submit` (kans, vijf percentielen als lijst, datums als `"JJJJ-MM-DD"`, of `{"optie": kans}`). Draai daarna `metac log --file /tmp/log-<id>.json`. Bij een herinzending log je opnieuw; de laatste regel telt.
+5. Voeg een regel toe aan `notes/logboek/<jjjj-mm>.md`:
    ```
    | datum | vraag-id | titel | voorspelling | basiscijfer | schatters (a/b/c) | opmerking |
    ```
