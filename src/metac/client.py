@@ -134,17 +134,22 @@ class MetaculusClient:
         """Open vragen in de ingestelde toernooien, standaard alleen die nog
         geen voorspelling van dit account hebben."""
         results: list[dict] = []
+        base_params: dict = {
+            "tournaments": list(self.tournaments),
+            "statuses": "open",
+            "limit": PAGE_SIZE,
+            "order_by": "scheduled_close_time",
+        }
+        if not include_forecasted:
+            # De lijst bevat geen eigen voorspellingen (`my_forecasts` blijft leeg),
+            # dus laat Metaculus zelf de vragen weglaten waarop dit account al
+            # voorspeld heeft.
+            base_params["not_forecaster_id"] = self.me()["id"]
         for page in range(MAX_PAGES):
             data = self._request(
                 "GET",
                 "posts/",
-                params={
-                    "tournaments": list(self.tournaments),
-                    "statuses": "open",
-                    "limit": PAGE_SIZE,
-                    "offset": page * PAGE_SIZE,
-                    "order_by": "scheduled_close_time",
-                },
+                params={**base_params, "offset": page * PAGE_SIZE},
             )
             posts = data.get("results", [])
             for post in posts:
