@@ -7,16 +7,21 @@ samenvatting; open een artikel zelf voordat je het als bron noemt.
 
 Eigenaardigheden waar deze module mee omgaat:
 - GDELT vraagt om hooguit één verzoek per vijf seconden en antwoordt anders met
-  platte tekst in plaats van JSON. We wachten tussen verzoeken en proberen één
-  keer opnieuw.
+  429 of platte tekst in plaats van JSON. Vanuit de cloud delen we een IP-adres
+  met anderen, dus ook een rustige bot krijgt dat geregeld (live gemeten op
+  17 december 2026: 2 van 8 verzoeken met 25 seconden ertussen slaagden, de rest
+  gaf 429 of een verbroken verbinding). We proberen daarom vaker opnieuw, met
+  oplopende wachttijd.
 - Een ongeldige zoekopdracht (te kort woord, losse OR) geeft ook platte tekst;
   die tonen we als foutmelding.
 - Hetzelfde persbericht staat vaak op tientallen sites; we ontdubbelen op kop.
+- Koppen hebben spaties rond leestekens (`rise , 0 . 25 %`); die halen we weg.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -27,6 +32,8 @@ from .base import Article, NewsError, Transport, check_args
 API_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 MIN_INTERVAL = 5.0  # seconden tussen verzoeken, op verzoek van GDELT
 MAX_RECORDS = 250
+RETRY_WAITS = (5.0, 10.0, 20.0)  # wachttijd voor herpoging 1, 2 en 3
+RETRYABLE = -1  # pseudo-status van het transport voor een verbroken verbinding of time-out
 
 
 def _urllib_transport(url: str, headers: dict) -> tuple[int, bytes]:
@@ -36,8 +43,21 @@ def _urllib_transport(url: str, headers: dict) -> tuple[int, bytes]:
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
-    except urllib.error.URLError as exc:
-        raise NewsError(f"GDELT niet bereikbaar: {exc.reason}") from exc
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+        # GDELT verbreekt bij drukte soms de verbinding in plaats van 429 te sturen.
+        reason = getattr(exc, "reason", exc)
+        return RETRYABLE, str(reason).encode()
+
+
+_SPACE_BEFORE_PUNCT = re.compile(r"\s+([,.:;!?%)])")
+_SPLIT_DECIMAL = re.compile(r"(\d)\. (\d)")
+
+
+def clean_title(title: str) -> str:
+    """GDELT zet spaties rond leestekens: `rise , 0 . 25 %` -> `rise, 0.25%`."""
+    t = " ".join((title or "").split())
+    t = _SPACE_BEFORE_PUNCT.sub(r"\1", t)
+    return _SPLIT_DECIMAL.sub(r"\1.\2", t)
 
 
 def _iso(seendate: str) -> str:
@@ -56,12 +76,14 @@ class GdeltSource:
         transport: Transport | None = None,
         language: str | None = "english",
         min_interval: float = MIN_INTERVAL,
+        retry_waits: tuple[float, ...] = RETRY_WAITS,
         sleep=time.sleep,
         clock=time.monotonic,
     ) -> None:
         self._transport = transport or _urllib_transport
         self.language = language
         self._min_interval = min_interval
+        self._retry_waits = tuple(retry_waits)
         self._sleep = sleep
         self._clock = clock
         self._last: float | None = None
@@ -94,16 +116,21 @@ class GdeltSource:
         }
         url = f"{API_URL}?{urllib.parse.urlencode(params)}"
 
-        for attempt in range(2):
+        waits = iter(self._retry_waits)
+        while True:
             status, raw = self._get(url)
             text = raw.decode("utf-8", errors="replace").strip() if raw else ""
-            rate_limited = status == 429 or "limit requests" in text.lower()
-            if rate_limited and attempt == 0:
-                continue  # _get wacht vanzelf het interval af
-            break
-
-        if rate_limited:
-            raise NewsError("GDELT geeft een rate limit; probeer het over een minuut opnieuw.")
+            busy = status in (429, RETRYABLE) or "limit requests" in text.lower()
+            if not busy:
+                break
+            wait = next(waits, None)
+            if wait is None:
+                tries = len(self._retry_waits) + 1
+                raise NewsError(
+                    f"GDELT is overbelast of weigert ons (rate limit) na {tries} pogingen. "
+                    "Ga verder met WebSearch of probeer het over een paar minuten opnieuw."
+                )
+            self._sleep(wait)
         if status >= 400:
             raise NewsError(f"GDELT gaf {status}: {text[:300]}")
         if not text:
@@ -116,7 +143,7 @@ class GdeltSource:
         articles: list[Article] = []
         seen: set[str] = set()
         for item in data.get("articles") or []:
-            title = " ".join((item.get("title") or "").split())
+            title = clean_title(item.get("title") or "")
             url_ = item.get("url") or ""
             key = title.lower()
             if not title or not url_ or key in seen:

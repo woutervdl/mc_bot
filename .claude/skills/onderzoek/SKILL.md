@@ -18,7 +18,8 @@ Doel: een dossier van hooguit 400 woorden waar drie schatters onafhankelijk mee 
 - Geeft kop, url, datum en bron als JSON. Welke leverancier erachter zit (nu GDELT, gratis) maakt voor deze werkwijze niet uit.
 - Een kop is geen bron. Open een artikel met WebFetch voordat je het in het dossier noemt; neem alleen op wat je echt gelezen hebt.
 - Zet woordgroepen tussen dubbele aanhalingstekens: `metac news '"Bank of England" rate'`. Alternatieven tussen haakjes: `'(Starmer OR Labour) election'`. Woorden van minder dan drie letters weigert GDELT.
-- Elk `metac news`-commando telt mee voor de acht zoekopdrachten. Geeft GDELT een rate limit, wacht dan even of ga verder met WebSearch.
+- Gebruik `metac news` hooguit twee keer per vraag, met je beste zoekopdracht. GDELT is vanuit de cloud traag en vaak overbelast: één aanroep kan anderhalve minuut duren door herpogingen. Elke aanroep telt mee voor de acht zoekopdrachten.
+- Geeft `metac news` een fout, ga dan verder met WebSearch. Probeer het niet meteen opnieuw.
 
 ## Dossierformat
 ```
