@@ -69,15 +69,21 @@ optioneel samenvatting). Kiezen gaat met `MC_NEWS_SOURCE` of `--source`.
 
 | Bron | Kosten | Sleutel | Wat je krijgt |
 | --- | --- | --- | --- |
-| `gdelt` (standaard) | gratis | geen | koppen, url, datum en domein; geen artikeltekst |
+| `google` (standaard) | gratis | geen | Google News RSS: koppen, medium en datum; link is een Google-doorverwijzing |
+| `gdelt` | gratis | geen | koppen, url en domein; vanuit de cloud traag en vaak overbelast |
+
+Geen van beide geeft artikeltekst: open het artikel zelf voordat je het noemt.
+De Google News-feed is volgens zijn eigen voorwaarden bedoeld voor persoonlijk,
+niet-commercieel gebruik; gebruik hem spaarzaam.
 
 Een bron toevoegen (bijvoorbeeld AskNews): maak `src/metac/news/asknews.py` met
-een klasse die sleutels uit de omgeving leest, zet hem in `SOURCES` in
+een klasse die sleutels uit de omgeving leest en `http.default_transport`
+als standaardtransport gebruikt, zet hem in `SOURCES` in
 `src/metac/news/__init__.py` en schrijf tests met een nep-transport zoals in
 `tests/test_news.py`. CLI, MCP-server en skills hoeven niet te veranderen.
 
 In de cloudomgeving moet de host van de bron in het netwerkbeleid staan; voor
-GDELT is dat `api.gdeltproject.org`.
+Google News is dat `news.google.com`, voor GDELT `api.gdeltproject.org`.
 
 ## MCP-server
 

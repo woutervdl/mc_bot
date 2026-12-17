@@ -15,11 +15,12 @@ Doel: een dossier van hooguit 400 woorden waar drie schatters onafhankelijk mee 
 5. Stop na ongeveer acht zoekopdrachten. Meer zoeken kost limiet en levert zelden iets op.
 
 ## Nieuws zoeken met `metac news`
-- Geeft kop, url, datum en bron als JSON. Welke leverancier erachter zit (nu GDELT, gratis) maakt voor deze werkwijze niet uit.
-- Een kop is geen bron. Open een artikel met WebFetch voordat je het in het dossier noemt; neem alleen op wat je echt gelezen hebt.
-- Zet woordgroepen tussen dubbele aanhalingstekens: `metac news '"Bank of England" rate'`. Alternatieven tussen haakjes: `'(Starmer OR Labour) election'`. Woorden van minder dan drie letters weigert GDELT.
-- Gebruik `metac news` hooguit twee keer per vraag, met je beste zoekopdracht. GDELT is vanuit de cloud traag en vaak overbelast: één aanroep kan anderhalve minuut duren door herpogingen. Elke aanroep telt mee voor de acht zoekopdrachten.
-- Geeft `metac news` een fout, ga dan verder met WebSearch. Probeer het niet meteen opnieuw.
+- Geeft kop, url, datum en medium als JSON, nieuwste eerst. Welke leverancier erachter zit (standaard Google News, anders GDELT) maakt voor deze werkwijze niet uit.
+- Een kop is geen bron. Open een artikel voordat je het in het dossier noemt; neem alleen op wat je echt gelezen hebt.
+- Google News-links (`news.google.com/rss/articles/...`) zijn doorverwijzingen die je niet kunt openen. Zoek de kop met WebSearch op, eventueel met het domein uit `source`, en open het originele artikel.
+- Zet woordgroepen tussen dubbele aanhalingstekens: `metac news '"Bank of England" rate'`.
+- Gebruik `metac news` hooguit twee keer per vraag. Elke aanroep telt mee voor de acht zoekopdrachten.
+- Geeft `metac news` een fout, ga dan verder met WebSearch, of probeer één keer `--source gdelt`.
 
 ## Dossierformat
 ```

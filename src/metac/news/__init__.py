@@ -5,12 +5,13 @@ Elke bron implementeert hetzelfde kleine contract (`NewsSource`): één methode
 bot (CLI, MCP-server, skills) praat alleen met dat contract, nooit met een
 specifieke leverancier.
 
-Welke bron gebruikt wordt, bepaalt `MC_NEWS_SOURCE` (standaard `gdelt`), of
+Welke bron gebruikt wordt, bepaalt `MC_NEWS_SOURCE` (standaard `google`), of
 `--source` op de opdrachtregel. Een nieuwe bron toevoegen:
 
 1. Maak `src/metac/news/<naam>.py` met een klasse die `name` en `search` heeft.
 2. Zet hem in `SOURCES` hieronder.
-3. Schrijf tests met een nep-transport (zie `tests/test_news.py`).
+3. Gebruik `http.default_transport` als standaard en geef tests een nep-transport
+   mee (zie `tests/test_news.py`). Zo bereikt geen test ooit het netwerk.
 """
 
 from __future__ import annotations
@@ -20,12 +21,14 @@ from typing import Callable
 
 from .base import Article, NewsError, NewsSource
 from .gdelt import GdeltSource
+from .google_news import GoogleNewsSource
 
-DEFAULT_SOURCE = "gdelt"
+DEFAULT_SOURCE = "google"
 
 # naam -> fabriek zonder argumenten. Een fabriek mag configuratie (sleutels)
 # uit de omgeving lezen en NewsError geven als die ontbreekt.
 SOURCES: dict[str, Callable[[], NewsSource]] = {
+    "google": GoogleNewsSource,
     "gdelt": GdeltSource,
 }
 

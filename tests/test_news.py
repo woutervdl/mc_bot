@@ -9,8 +9,11 @@ from metac.news import Article, NewsError, NewsSource
 from metac.news import gdelt
 from metac.news.gdelt import RETRYABLE, GdeltSource
 
+from metac.news import http as news_http
+from metac.news.google_news import GoogleNewsSource
+
 # De echte transport, bewaard voordat de no_network-fixture hem vervangt.
-REAL_TRANSPORT = gdelt._urllib_transport
+REAL_TRANSPORT = news_http.urllib_transport
 
 
 def gdelt_item(title, url=None, seendate="20261217T083000Z", domain="reuters.com"):
@@ -137,9 +140,11 @@ def test_shared_argument_checks(kw):
 
 
 def test_registry_default_and_env(monkeypatch):
+    assert news.get_source().name == "google"
+    monkeypatch.setenv("MC_NEWS_SOURCE", "GDELT")
     assert news.get_source().name == "gdelt"
     monkeypatch.setenv("MC_NEWS_SOURCE", "nope")
-    with pytest.raises(NewsError, match="Beschikbaar: gdelt"):
+    with pytest.raises(NewsError, match="Beschikbaar: gdelt, google"):
         news.get_source()
 
 
@@ -173,7 +178,74 @@ def test_transport_turns_connection_reset_into_retryable(monkeypatch):
     def reset(*_a, **_k):
         raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
 
-    monkeypatch.setattr(gdelt.urllib.request, "urlopen", reset)
+    monkeypatch.setattr(news_http.urllib.request, "urlopen", reset)
     status, body = REAL_TRANSPORT("https://example.invalid", {})
     assert status == RETRYABLE
     assert b"reset" in body
+
+
+# ---------- Google News RSS ----------
+
+
+def rss(*items):
+    body = "".join(
+        f"<item><title>{t}</title><link>{link}</link><pubDate>{d}</pubDate>"
+        f'<source url="{su}">{s}</source></item>'
+        for t, link, d, s, su in items
+    )
+    return f'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>{body}</channel></rss>'.encode()
+
+
+def gn(fake, **kw):
+    kw.setdefault("sleep", lambda s: None)
+    return GoogleNewsSource(transport=fake, **kw)
+
+
+def test_google_maps_sorts_and_strips_outlet():
+    fake = FakeGdelt(
+        (
+            200,
+            rss(
+                ("Older story - Bank of England", "https://news.google.com/a", "Tue, 15 Dec 2026 11:57:50 GMT",
+                 "Bank of England", "https://www.bankofengland.co.uk"),
+                ("BoE holds rates - Reuters", "https://news.google.com/b", "Thu, 17 Dec 2026 12:29:08 GMT",
+                 "Reuters", "https://www.reuters.com"),
+                ("BoE holds rates - Reuters", "https://news.google.com/c", "Thu, 17 Dec 2026 12:00:00 GMT",
+                 "Reuters", "https://www.reuters.com"),
+            ),
+        )
+    )
+    arts = gn(fake).search('"Bank of England"', days=7, limit=10)
+    assert [a.title for a in arts] == ["BoE holds rates", "Older story"]
+    assert arts[0].published == "2026-12-17T12:29:08Z"
+    assert arts[0].source == "reuters.com"
+    assert arts[0].language == "en"
+    q = dict(urllib.parse.parse_qsl(fake.urls[0].split("?", 1)[1]))
+    assert q["q"] == '"Bank of England" when:7d'
+    assert q["ceid"] == "US:en"
+
+
+def test_google_limit():
+    items = [(f"S{i} - X", f"https://n/{i}", f"Thu, {10 + i} Dec 2026 10:00:00 GMT", "X", "https://x.com")
+             for i in range(5)]
+    arts = gn(FakeGdelt((200, rss(*items)))).search("q", limit=2)
+    assert [a.title for a in arts] == ["S4", "S3"]
+
+
+def test_google_retries_then_gives_up():
+    slept = []
+    fake = FakeGdelt((503, b"busy"))
+    with pytest.raises(NewsError, match="3 pogingen"):
+        gn(fake, sleep=slept.append).search("q")
+    assert slept == [2.0, 5.0]
+
+
+def test_google_rejects_entity_expansion():
+    bomb = b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]><rss>&b;</rss>'
+    with pytest.raises(NewsError, match="geen geldige feed"):
+        gn(FakeGdelt((200, bomb))).search("q")
+
+
+def test_google_bad_xml():
+    with pytest.raises(NewsError, match="geen geldige feed"):
+        gn(FakeGdelt((200, b"<html>oops"))).search("q")
