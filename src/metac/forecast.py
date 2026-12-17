@@ -113,12 +113,14 @@ def _anchor_points(values: list[float], s: Scaling) -> list[tuple[float, float]]
         raise validation.ValidationError("Percentiel ligt onder het nulpunt van de log-schaal.")
     if s.open_lower_bound:
         if points[0][1] > 0:
-            points.insert(0, (points[0][0] / 2, 0.0))
+            mass = _tail_mass(points[0], points[1], 0.0)
+            points.insert(0, (mass, 0.0))
     else:
         points.insert(0, (0.0, 0.0))
     if s.open_upper_bound:
         if points[-1][1] < 1:
-            points.append((1 - (1 - points[-1][0]) / 2, 1.0))
+            mass = _tail_mass(points[-1], points[-2], 1.0, upper=True)
+            points.append((1 - mass, 1.0))
     else:
         points.append((1.0, 1.0))
 
@@ -133,6 +135,27 @@ def _anchor_points(values: list[float], s: Scaling) -> list[tuple[float, float]]
     if len(merged) < 2:
         raise validation.ValidationError("Percentielen vallen allemaal samen; kan geen CDF maken.")
     return merged
+
+
+def _tail_mass(
+    edge: tuple[float, float], inner: tuple[float, float], bound: float, upper: bool = False
+) -> float:
+    """Kans voorbij een open grens, als de grens buiten P5 of P95 ligt.
+
+    De staart loopt vanaf het buitenste percentiel door met de halve helling
+    van het buitenste segment (P5-P25 of P75-P95): dikker dan de kern, maar hij
+    raakt nul als de grens ver weg ligt. Hooguit de helft van de staartkans
+    (2,5%) ligt voorbij de grens, zoals in de oorspronkelijke opbouw. De vloer
+    van Metaculus (0,1%) komt er in `_standardize` bij.
+    """
+    (edge_level, edge_loc), (inner_level, inner_loc) = edge, inner
+    tail = 1 - edge_level if upper else edge_level
+    width = abs(inner_loc - edge_loc)
+    if width == 0:
+        return tail / 2
+    slope = abs(inner_level - edge_level) / width / 2
+    mass = tail - slope * abs(edge_loc - bound)
+    return min(max(mass, 0.0), tail / 2)
 
 
 def _interpolate(points: list[tuple[float, float]], x: float) -> float:
