@@ -6,7 +6,11 @@ import pytest
 from metac import news
 from metac.cli import main
 from metac.news import Article, NewsError, NewsSource
-from metac.news.gdelt import GdeltSource
+from metac.news import gdelt
+from metac.news.gdelt import RETRYABLE, GdeltSource
+
+# De echte transport, bewaard voordat de no_network-fixture hem vervangt.
+REAL_TRANSPORT = gdelt._urllib_transport
 
 
 def gdelt_item(title, url=None, seendate="20261217T083000Z", domain="reuters.com"):
@@ -63,6 +67,19 @@ def test_gdelt_maps_and_dedupes():
     assert p["timespan"] == "7d" and p["mode"] == "artlist" and p["format"] == "json"
 
 
+@pytest.mark.parametrize(
+    "raw, clean",
+    [
+        ("Asian stocks rally , central banks loom", "Asian stocks rally, central banks loom"),
+        ("BoE imposes 0 . 25 % rise", "BoE imposes 0.25% rise"),
+        ("Interest rates LIVE : decision at 12pm", "Interest rates LIVE: decision at 12pm"),
+        ("run - up to Christmas", "run - up to Christmas"),
+    ],
+)
+def test_clean_title(raw, clean):
+    assert gdelt.clean_title(raw) == clean
+
+
 def test_gdelt_respects_limit_and_explicit_language():
     fake = FakeGdelt((200, {"articles": [gdelt_item(f"Story {i}") for i in range(20)]}))
     arts = source(fake).search("x sourcelang:dutch", limit=3)
@@ -80,24 +97,37 @@ def test_gdelt_plain_text_error_is_reported():
         source(fake).search("ab")
 
 
-def test_gdelt_retries_once_on_rate_limit():
+def test_gdelt_retries_with_growing_waits():
     slept = []
     fake = FakeGdelt(
         (200, b"Please limit requests to one every 5 seconds."),
+        (429, b"Too Many Requests"),
+        (RETRYABLE, b"Connection reset by peer"),
         (200, {"articles": [gdelt_item("After wait")]}),
     )
-    clock = iter([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-    src = GdeltSource(transport=fake, sleep=slept.append, clock=lambda: next(clock))
+    # Klok staat stil op een groot getal: het interval is dan al ruim voorbij,
+    # zodat alleen de herpoging-wachttijden in `slept` komen.
+    src = GdeltSource(transport=fake, sleep=slept.append, clock=lambda: 1000.0, min_interval=0)
     arts = src.search("anything")
     assert [a.title for a in arts] == ["After wait"]
-    assert len(fake.urls) == 2
+    assert len(fake.urls) == 4
+    assert slept == [5.0, 10.0, 20.0]
+
+
+def test_gdelt_spaces_consecutive_requests():
+    slept = []
+    fake = FakeGdelt((200, {"articles": []}))
+    src = GdeltSource(transport=fake, sleep=slept.append, clock=lambda: 0.0)
+    src.search("one")
+    src.search("two")
     assert slept == [5.0]
 
 
-def test_gdelt_gives_up_after_second_rate_limit():
+def test_gdelt_gives_up_after_all_retries():
     fake = FakeGdelt((429, b"slow down"))
-    with pytest.raises(NewsError, match="rate limit"):
+    with pytest.raises(NewsError, match="4 pogingen"):
         source(fake).search("anything")
+    assert len(fake.urls) == 4
 
 
 @pytest.mark.parametrize("kw", [{"query": " "}, {"query": "x", "days": 0}, {"query": "x", "limit": 999}])
@@ -135,3 +165,15 @@ def test_a_new_source_plugs_in_without_other_changes(monkeypatch, capsys):
 def test_cli_reports_news_errors(capsys):
     assert main(["news", "x", "--source", "nope"]) == 1
     assert "Onbekende nieuwsbron" in capsys.readouterr().err
+
+
+def test_transport_turns_connection_reset_into_retryable(monkeypatch):
+    import urllib.error
+
+    def reset(*_a, **_k):
+        raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+
+    monkeypatch.setattr(gdelt.urllib.request, "urlopen", reset)
+    status, body = REAL_TRANSPORT("https://example.invalid", {})
+    assert status == RETRYABLE
+    assert b"reset" in body
