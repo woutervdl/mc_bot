@@ -72,3 +72,32 @@ def test_parse_options_keeps_equals_in_names():
     assert parse_options("x = 1=0.3; y=0.7") == {"x = 1": 0.3, "y": 0.7}
     with pytest.raises(ValidationError):
         parse_options("geen kans")
+
+
+def test_far_open_bounds_get_little_mass():
+    # Smalle verdeling ver van beide open grenzen: vrijwel niets erbuiten.
+    s = Scaling(-35, 0, None, True, True)
+    cdf = percentiles_to_cdf([-26.8, -24.8, -23.8, -22.8, -20.8], s)
+    check_cdf(cdf, s)
+    assert cdf[0] < 0.005
+    assert 1 - cdf[-1] < 0.005
+    assert _at(cdf, s, -26.8) == pytest.approx(0.05, abs=0.02)
+    assert _at(cdf, s, -20.8) == pytest.approx(0.95, abs=0.02)
+
+
+def test_near_open_bound_keeps_tail_mass():
+    # P5 vlak bij de open ondergrens: er blijft echte kans onder de grens.
+    s = Scaling(0, 100, None, True, True)
+    cdf = percentiles_to_cdf([1, 20, 40, 60, 80], s)
+    check_cdf(cdf, s)
+    assert cdf[0] > 0.02
+
+
+def test_far_closed_bound_gets_no_tail_mass():
+    # Gesloten ondergrens ver onder P5 (zoals een datumvraag die in 2022 begint):
+    # de staart loopt dood vlak onder P5 in plaats van lineair tot de grens.
+    s = Scaling(0, 100, None, False, True)
+    cdf = percentiles_to_cdf([80, 85, 90, 95, 99], s)
+    check_cdf(cdf, s)
+    assert _at(cdf, s, 50) < 0.015
+    assert _at(cdf, s, 80) == pytest.approx(0.05, abs=0.02)

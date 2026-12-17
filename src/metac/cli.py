@@ -6,16 +6,35 @@ import argparse
 import json
 import re
 import sys
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import budget, forecast, news, validation
 from .client import MetaculusClient, MetaculusError
 
 
+def _percentile_value(text: str) -> float:
+    """Een getal, of een datum (JJJJ-MM-DD, UTC-middernacht) voor datumvragen.
+
+    Metaculus rekent datumvragen in unix-seconden; zo hoeft niemand dat met de
+    hand om te rekenen."""
+    text = text.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        try:
+            day = date.fromisoformat(text)
+        except ValueError as exc:
+            raise validation.ValidationError(f"Ongeldige datum: {text}.") from exc
+        return datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()
+    try:
+        return float(text)
+    except ValueError as exc:
+        raise validation.ValidationError(f"Geen getal of datum: {text}.") from exc
+
+
 def _build_payload(args: argparse.Namespace) -> dict:
     percentiles = None
     if args.percentiles is not None:
-        percentiles = [float(x) for x in args.percentiles.split(",")]
+        percentiles = [_percentile_value(x) for x in args.percentiles.split(",")]
     options = forecast.parse_options(args.options) if args.options is not None else None
     return forecast.build_payload(binary=args.binary, percentiles=percentiles, options=options)
 
@@ -91,7 +110,9 @@ def build_parser() -> argparse.ArgumentParser:
     submit = sub.add_parser("submit", help="Voorspelling met opmerking indienen")
     submit.add_argument("id", type=int, help="Post-id")
     submit.add_argument("--binary", type=float)
-    submit.add_argument("--percentiles", help="P5,P25,P50,P75,P95")
+    submit.add_argument(
+        "--percentiles", help="P5,P25,P50,P75,P95; bij datumvragen mogen het datums zijn (JJJJ-MM-DD)"
+    )
     submit.add_argument("--options", help="optie=kans; optie=kans")
     submit.add_argument("--comment-file", required=True)
     submit.add_argument("--dry-run", action="store_true", help="Alleen lokaal valideren, geen netwerk")

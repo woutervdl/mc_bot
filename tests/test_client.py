@@ -49,6 +49,7 @@ def test_retries_on_429(fake):
 
 
 def test_open_questions_filters_and_pages(fake):
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
     done = make_post(102, 202, my_forecasts={"latest": {"end_time": None, "forecast_values": [0.6, 0.4]}})
     group = {"id": 103, "group_of_questions": {"questions": []}, "projects": {}}
     fake.add("GET", "/posts/", {"results": [make_post(101, 201), done, group], "next": "page2"})
@@ -58,29 +59,40 @@ def test_open_questions_filters_and_pages(fake):
 
     assert [q["post_id"] for q in result] == [101, 104]
     assert result[1]["type"] == "numeric"
-    q = fake.calls[0]["query"]
+    q = fake.calls[1]["query"]
     assert "tournaments=bot-testing-area" in q and "statuses=open" in q
-    assert "offset=100" in fake.calls[1]["query"]
+    assert "not_forecaster_id=7" in q  # Metaculus filtert eigen voorspellingen weg
+    assert "offset=100" in fake.calls[2]["query"]
 
 
 def test_open_questions_stops_on_empty_page_despite_next(fake):
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
     # Metaculus zet `next` ook als er geen resultaten meer zijn.
     fake.add("GET", "/posts/", {"results": [make_post(101, 201)], "next": "page2"})
     fake.add("GET", "/posts/", {"results": [], "next": "page3"})
     result = client(fake).open_questions()
     assert [q["post_id"] for q in result] == [101]
-    assert len(fake.calls) == 2
+    assert len(fake.calls) == 3  # users/me plus twee pagina's
 
 
 def test_open_questions_uses_env_tournaments(fake, monkeypatch):
     monkeypatch.setenv("MC_TOURNAMENTS", "minibench, 33121")
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
     fake.add("GET", "/posts/", {"results": [], "next": None})
     client(fake).open_questions()
-    q = fake.calls[0]["query"]
+    q = fake.calls[1]["query"]
     assert "tournaments=minibench" in q and "tournaments=33121" in q
 
 
+def test_all_skips_forecaster_filter(fake):
+    fake.add("GET", "/posts/", {"results": [make_post(101, 201)], "next": None})
+    client(fake).open_questions(include_forecasted=True)
+    assert [c["path"] for c in fake.calls] == ["/posts/"]
+    assert "not_forecaster_id" not in fake.calls[0]["query"]
+
+
 def test_withdrawn_forecast_counts_as_open(fake):
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
     withdrawn = make_post(105, 205, my_forecasts={"latest": {"end_time": "2026-12-01T00:00:00Z"}})
     fake.add("GET", "/posts/", {"results": [withdrawn], "next": None})
     assert [q["post_id"] for q in client(fake).open_questions()] == [105]

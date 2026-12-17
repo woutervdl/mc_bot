@@ -53,7 +53,7 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac submit <id> ...` | Voorspelling plus privé-opmerking indienen |
 
 Voorspellingen: `--binary 0.37`, `--percentiles P5,P25,P50,P75,P95` (numeriek,
-discreet en datum; de client bouwt daar zelf de CDF van) of
+discreet en datum, bij datumvragen als JJJJ-MM-DD; de client bouwt daar zelf de CDF van) of
 `--options "A=0.5; B=0.3; C=0.2"` (namen precies zoals in `metac show`).
 
 **Veiligheid:** `metac submit` weigert elke vraag buiten `MC_TOURNAMENTS`.
