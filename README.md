@@ -49,6 +49,9 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac show <id>` | Volledige vraag, inclusief bereik en opties |
 | `metac news "<zoekopdracht>" [--days 30] [--limit 10]` | Recent nieuws uit de ingestelde nieuwsbron |
 | `metac results [--since JJJJ-MM-DD] [--limit 20]` | Uitgekomen vragen met eigen voorspelling, uitkomst en score |
+| `metac comments <id>` | Opmerkingen van Metaculus-medewerkers (verduidelijkingen over de resolutie) |
+| `metac log --file r.json` | Alle schattingen van één voorspelling in `notes/logboek/voorspellingen.jsonl` |
+| `metac score` | Eigen log-score per schatterrol op uitgekomen vragen uit dat logboek |
 | `metac submit <id> ... --dry-run` | Alleen lokaal valideren |
 | `metac submit <id> ... --preview` | Vraag ophalen en inzending opbouwen, niets versturen |
 | `metac submit <id> ...` | Voorspelling plus privé-opmerking indienen |
@@ -89,6 +92,6 @@ Google News is dat `news.google.com`, voor GDELT `api.gdeltproject.org`.
 ## MCP-server
 
 `metac-mcp` start een MCP-server (stdio) met dezelfde functies als tools:
-`budget`, `open_questions`, `get_question`, `search_news`, `my_results` en `submit_forecast`. Hij gebruikt
+`budget`, `open_questions`, `get_question`, `search_news`, `staff_comments`, `my_results` en `submit_forecast`. Hij gebruikt
 dezelfde client en dezelfde regels. Installeren met `pip install -e ".[mcp]"`.
 Om hem in Claude Code te gebruiken: `claude mcp add metac -- metac-mcp`.

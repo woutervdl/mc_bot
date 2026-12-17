@@ -5,10 +5,13 @@ Doel: leren werken met agents, skills, MCP en Docker. Prijzengeld is bijzaak.
 
 ## Hoe een run verloopt
 1. `metac budget` — stop direct als het budget voor deze run op is.
-2. `metac open` — haal open vragen op die de bot nog niet heeft voorspeld.
+2. `MC_TOURNAMENTS=minibench metac open` — open MiniBench-vragen die de bot nog niet heeft voorspeld.
+   Zijn er geen, gebruik dan het oefentoernooi (`metac open` zonder variabele). Zet dezelfde
+   `MC_TOURNAMENTS` ook bij `metac submit`, anders weigert de CLI de vraag.
 3. Per vraag, in deze volgorde, met de bijbehorende skill:
    vraag-lezen → onderzoek → voorspellen (drie `schatter`-subagents) → kalibreren → indienen.
-4. Schrijf per vraag een logregel in `notes/logboek/` (zie skill indienen).
+4. Schrijf per vraag een logregel in `notes/logboek/` en log alle schattingen met `metac log` (zie skill indienen).
+5. Commit en push het logboek aan het eind van de run, naar de branch die de opdracht noemt; de cloudomgeving is tijdelijk.
 
 ## Vaste regels
 - Verwerk hooguit het aantal vragen dat `metac budget` teruggeeft. Liever een vraag overslaan dan halverwege op de limiet stuiten.

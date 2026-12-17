@@ -6,29 +6,15 @@ import argparse
 import json
 import re
 import sys
-from datetime import date, datetime, timezone
+import time
 from pathlib import Path
 
-from . import budget, forecast, news, validation
+from . import budget, forecast, journal, news, validation
 from .client import MetaculusClient, MetaculusError
 
 
 def _percentile_value(text: str) -> float:
-    """Een getal, of een datum (JJJJ-MM-DD, UTC-middernacht) voor datumvragen.
-
-    Metaculus rekent datumvragen in unix-seconden; zo hoeft niemand dat met de
-    hand om te rekenen."""
-    text = text.strip()
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        try:
-            day = date.fromisoformat(text)
-        except ValueError as exc:
-            raise validation.ValidationError(f"Ongeldige datum: {text}.") from exc
-        return datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()
-    try:
-        return float(text)
-    except ValueError as exc:
-        raise validation.ValidationError(f"Geen getal of datum: {text}.") from exc
+    return journal.percentile_value(text)
 
 
 def _build_payload(args: argparse.Namespace) -> dict:
@@ -72,6 +58,11 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_comments(args: argparse.Namespace) -> int:
+    _print(MetaculusClient().staff_comments(args.id, limit=args.limit))
+    return 0
+
+
 def cmd_news(args: argparse.Namespace) -> int:
     source = news.get_source(args.source)
     articles = source.search(args.query, days=args.days, limit=args.limit)
@@ -82,6 +73,32 @@ def cmd_news(args: argparse.Namespace) -> int:
 def cmd_results(args: argparse.Namespace) -> int:
     rows = MetaculusClient().my_results(since=args.since, limit=args.limit)
     _print(rows)
+    return 0
+
+
+def cmd_log(args: argparse.Namespace) -> int:
+    record = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    clean = journal.append(record, Path(args.journal))
+    print(f"Gelogd: vraag {clean['post_id']} met {len(clean['estimates'])} schatters")
+    return 0
+
+
+def cmd_score(args: argparse.Namespace) -> int:
+    """Scoor elke schatter op uitgekomen vragen uit het logboek."""
+    client = MetaculusClient()
+    scored, open_count = [], 0
+    for i, record in enumerate(journal.read(Path(args.journal))):
+        if i:
+            time.sleep(args.pause)  # Cloudflare knijpt af na ~10 snelle verzoeken
+        info = client.resolution(record["post_id"])
+        res = info["resolution"]
+        if info["status"] != "resolved" or res in (None, "annulled", "ambiguous"):
+            open_count += 1
+            continue
+        scored.append(
+            {"post_id": record["post_id"], "resolution": res, "scores": journal.score_record(record, res, info["scaling"])}
+        )
+    _print({"summary": journal.summarize(scored), "not_resolved": open_count, "questions": scored})
     return 0
 
 
@@ -106,6 +123,11 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("id", type=int, help="Post-id, het getal in metaculus.com/questions/<id>/")
     show.set_defaults(func=cmd_show)
 
+    comments = sub.add_parser("comments", help="Opmerkingen van Metaculus-medewerkers (verduidelijkingen)")
+    comments.add_argument("id", type=int, help="Post-id")
+    comments.add_argument("--limit", type=int, default=10)
+    comments.set_defaults(func=cmd_comments)
+
     news_ = sub.add_parser("news", help="Recent nieuws zoeken (bron uit MC_NEWS_SOURCE, standaard google)")
     news_.add_argument("query", help='Zoekopdracht, bijvoorbeeld \'"Federal Reserve" rate\'')
     news_.add_argument("--days", type=int, default=30, help="Hoeveel dagen terug (1-90, standaard 30)")
@@ -117,6 +139,16 @@ def build_parser() -> argparse.ArgumentParser:
     results.add_argument("--since", help="Alleen vragen uitgekomen op of na deze datum (JJJJ-MM-DD)")
     results.add_argument("--limit", type=int, default=20, help="Hoeveel vragen hooguit (standaard 20)")
     results.set_defaults(func=cmd_results)
+
+    log = sub.add_parser("log", help="Voorspelling met alle schattingen toevoegen aan het logboek (JSONL)")
+    log.add_argument("--file", required=True, help="JSON-bestand met post_id, type, estimates en final")
+    log.add_argument("--journal", default=str(journal.DEFAULT_PATH), help="Pad naar het logboek")
+    log.set_defaults(func=cmd_log)
+
+    score = sub.add_parser("score", help="Scores per schatter op uitgekomen vragen uit het logboek")
+    score.add_argument("--journal", default=str(journal.DEFAULT_PATH), help="Pad naar het logboek")
+    score.add_argument("--pause", type=float, default=1.5, help="Seconden tussen verzoeken (rate limit)")
+    score.set_defaults(func=cmd_score)
 
     submit = sub.add_parser("submit", help="Voorspelling met opmerking indienen")
     submit.add_argument("id", type=int, help="Post-id")

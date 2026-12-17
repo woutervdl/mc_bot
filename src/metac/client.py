@@ -204,6 +204,36 @@ class MetaculusClient:
                 results.append(row)
         return results
 
+    def staff_comments(self, post_id: int, limit: int = 10) -> list[dict]:
+        """Opmerkingen van Metaculus-medewerkers bij een vraag, nieuwste eerst.
+
+        Bots mogen alleen opmerkingen van medewerkers (of hun eigen) lezen. Juist
+        daar staan verduidelijkingen over hoe een vraag uitkomt."""
+        data = self._request(
+            "GET",
+            "comments/",
+            params={"post": post_id, "author_is_staff": "true", "limit": limit, "sort": "-created_at"},
+        )
+        return [
+            {
+                "date": (c.get("created_at") or "")[:10],
+                "author": (c.get("author") or {}).get("username"),
+                "text": c.get("text"),
+            }
+            for c in data.get("results", [])
+            if not c.get("is_soft_deleted")
+        ]
+
+    def resolution(self, post_id: int) -> dict:
+        """Status, uitkomst en (bij continue vragen) de schaal van één vraag."""
+        post = self._post(post_id)
+        q = post.get("question")
+        if not q:
+            raise MetaculusError(f"Post {post_id} is geen enkele vraag.")
+        info = {"post_id": post_id, "type": q.get("type"), "status": q.get("status"), "resolution": q.get("resolution")}
+        info["scaling"] = scaling_of(q) if q.get("type") in ("numeric", "discrete", "date") else None
+        return info
+
     # ---------- schrijven ----------
 
     def submit(self, post_id: int, payload: dict, comment: str, dry_run: bool = False) -> dict:

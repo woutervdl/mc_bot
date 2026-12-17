@@ -256,3 +256,20 @@ def test_my_results_since_skips_older_without_detail_request(fake):
     fake.add("GET", "/posts/", {"results": [old], "next": None})
     assert client(fake).my_results(since="2026-12-01", pause=0) == []
     assert not [c for c in fake.calls if c["path"] == "/posts/101/"]
+
+
+def test_staff_comments_asks_only_staff_and_drops_deleted(fake):
+    fake.add(
+        "GET",
+        "/comments/",
+        {
+            "results": [
+                {"created_at": "2026-12-01T10:00:00Z", "author": {"username": "mod"}, "text": "Miller counts."},
+                {"created_at": "2026-11-01T10:00:00Z", "author": {"username": "mod"}, "text": "x", "is_soft_deleted": True},
+            ]
+        },
+    )
+    rows = client(fake).staff_comments(43321)
+    assert rows == [{"date": "2026-12-01", "author": "mod", "text": "Miller counts."}]
+    q = fake.calls[0]["query"]
+    assert "author_is_staff=true" in q and "post=43321" in q

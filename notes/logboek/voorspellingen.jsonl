@@ -1,0 +1,2 @@
+{"date": "2026-12-17", "post_id": 43327, "type": "binary", "variant": "gelijk-v0", "estimates": {"a": 0.01, "b": 0.01, "c": 0.02}, "final": 0.02}
+{"post_id": 46223, "type": "multiple_choice", "variant": "rollen-v1", "estimates": {"buitenkant": {"Democratic Party": 0.52, "Republican Party": 0.46, "Other": 0.02}, "binnenkant": {"Democratic Party": 0.62, "Republican Party": 0.36, "Other": 0.02}, "tegenspraak": {"Democratic Party": 0.62, "Republican Party": 0.36, "Other": 0.02}}, "final": {"Democratic Party": 0.59, "Republican Party": 0.39, "Other": 0.02}, "date": "2026-12-17"}
