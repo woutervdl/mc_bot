@@ -57,6 +57,9 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac submit <id> ... --preview` | Vraag ophalen en inzending opbouwen, niets versturen |
 | `metac submit <id> ...` | Voorspelling plus privé-opmerking indienen |
 
+Groepsvragen (meerdere deelvragen in één post) gaan met `--group-file`: JSON met per open deelvraag
+`{"binary": p}`, `{"percentiles": [...]}` of `{"options": {...}}`, met het label uit `metac show`.
+
 Voorspellingen: `--binary 0.37`, `--percentiles P5,P25,P50,P75,P95` (numeriek,
 discreet en datum, bij datumvragen als JJJJ-MM-DD; de client bouwt daar zelf de CDF van) of
 `--options "A=0.5; B=0.3; C=0.2"` (namen precies zoals in `metac show`).

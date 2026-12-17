@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import date, datetime, timezone
 
 from . import validation
 
@@ -43,6 +44,45 @@ def build_payload(
     if percentiles is not None:
         return {"type": "percentiles", "values": validation.validate_percentiles(list(percentiles))}
     return {"type": "options", "probabilities": validation.normalize_options(dict(options or {}))}
+
+
+def percentile_value(text) -> float:
+    """Een getal, of een datum (JJJJ-MM-DD, UTC-middernacht) als unix-seconden."""
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
+        return float(text)
+    text = str(text).strip()
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        try:
+            day = date.fromisoformat(text)
+        except ValueError as exc:
+            raise validation.ValidationError(f"Ongeldige datum: {text}.") from exc
+        return datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()
+    try:
+        return float(text)
+    except ValueError as exc:
+        raise validation.ValidationError(f"Geen getal of datum: {text}.") from exc
+
+
+def build_group_payload(forecasts: dict) -> dict:
+    """{label: {"binary": p} | {"percentiles": [...]} | {"options": {...}}} -> groepspayload.
+
+    Percentielen mogen datums zijn (JJJJ-MM-DD), net als bij --percentiles."""
+    if not isinstance(forecasts, dict) or not forecasts:
+        raise validation.ValidationError("Geef per deelvraag een voorspelling: {label: {\"binary\": 0.3}, ...}.")
+    out: dict[str, dict] = {}
+    for label, spec in forecasts.items():
+        if not isinstance(spec, dict) or len(spec) != 1 or next(iter(spec)) not in ("binary", "percentiles", "options"):
+            raise validation.ValidationError(
+                f"Deelvraag '{label}': geef precies één van binary, percentiles of options."
+            )
+        kind, value = next(iter(spec.items()))
+        if kind == "binary":
+            out[str(label)] = build_payload(binary=float(value))
+        elif kind == "percentiles":
+            out[str(label)] = build_payload(percentiles=[percentile_value(v) for v in value])
+        else:
+            out[str(label)] = build_payload(options={str(k): float(v) for k, v in value.items()})
+    return {"type": "group", "forecasts": out}
 
 
 def parse_options(text: str) -> dict[str, float]:

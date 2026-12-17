@@ -18,6 +18,10 @@ def _percentile_value(text: str) -> float:
 
 
 def _build_payload(args: argparse.Namespace) -> dict:
+    if args.group_file is not None:
+        if any(x is not None for x in (args.binary, args.percentiles, args.options)):
+            raise validation.ValidationError("Gebruik --group-file óf --binary/--percentiles/--options, niet beide.")
+        return forecast.build_group_payload(json.loads(Path(args.group_file).read_text(encoding="utf-8")))
     percentiles = None
     if args.percentiles is not None:
         percentiles = [_percentile_value(x) for x in args.percentiles.split(",")]
@@ -108,13 +112,13 @@ def cmd_score(args: argparse.Namespace) -> int:
             continue
         if i:
             time.sleep(args.pause)  # Cloudflare knijpt af na ~10 snelle verzoeken
-        info = client.resolution(record["post_id"])
+        info = client.resolution(record["post_id"], sub=record.get("sub"))
         res = info["resolution"]
         if info["status"] != "resolved" or res in (None, "annulled", "ambiguous"):
             open_count += 1
             continue
         scored.append(
-            {"post_id": record["post_id"], "resolution": res, "scores": journal.score_record(record, res, info["scaling"])}
+            {"post_id": record["post_id"], "sub": record.get("sub"), "resolution": res, "scores": journal.score_record(record, res, info["scaling"])}
         )
     _print(
         {
@@ -191,6 +195,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--percentiles", help="P5,P25,P50,P75,P95; bij datumvragen mogen het datums zijn (JJJJ-MM-DD)"
     )
     submit.add_argument("--options", help="optie=kans; optie=kans")
+    submit.add_argument(
+        "--group-file",
+        help='Groepsvraag: JSON {"label": {"binary": 0.3} | {"percentiles": [...]} | {"options": {...}}} per open deelvraag',
+    )
     submit.add_argument("--comment-file", required=True)
     submit.add_argument("--dry-run", action="store_true", help="Alleen lokaal valideren, geen netwerk")
     submit.add_argument(

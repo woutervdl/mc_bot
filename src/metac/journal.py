@@ -6,6 +6,9 @@ Elke regel in `notes/logboek/voorspellingen.jsonl` is één ingediende voorspell
      "estimates": {"buitenkant": 0.03, "binnenkant": 0.02, "tegenspraak": 0.05},
      "final": 0.03}
 
+Bij een groepsvraag krijgt elke deelvraag een eigen regel met `"sub": "<label>"`
+en het type van de deelvraag.
+
 Waarden per vraagtype: een kans (binair), vijf percentielen (numeriek, discreet,
 datum; datums als JJJJ-MM-DD) of {optie: kans} (meerkeuze).
 
@@ -35,21 +38,7 @@ TYPES = ("binary", "numeric", "discrete", "date", "multiple_choice")
 # ---------- waarden lezen ----------
 
 
-def percentile_value(text) -> float:
-    """Een getal, of een datum (JJJJ-MM-DD, UTC-middernacht) als unix-seconden."""
-    if isinstance(text, (int, float)) and not isinstance(text, bool):
-        return float(text)
-    text = str(text).strip()
-    if len(text) == 10 and text[4] == "-" and text[7] == "-":
-        try:
-            day = date.fromisoformat(text)
-        except ValueError as exc:
-            raise validation.ValidationError(f"Ongeldige datum: {text}.") from exc
-        return datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()
-    try:
-        return float(text)
-    except ValueError as exc:
-        raise validation.ValidationError(f"Geen getal of datum: {text}.") from exc
+percentile_value = forecast.percentile_value
 
 
 def _check_value(qtype: str, value, label: str):
@@ -104,14 +93,14 @@ def append(record: dict, path: Path = DEFAULT_PATH) -> dict:
 
 
 def read(path: Path = DEFAULT_PATH) -> list[dict]:
-    """Alle logregels; bij dezelfde vraag telt de laatste (een herinzending)."""
+    """Alle logregels; bij dezelfde (deel)vraag telt de laatste (een herinzending)."""
     if not path.exists():
         return []
-    latest: dict[int, dict] = {}
+    latest: dict[tuple, dict] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             rec = json.loads(line)
-            latest[rec["post_id"]] = rec
+            latest[(rec["post_id"], rec.get("sub"))] = rec
     return list(latest.values())
 
 

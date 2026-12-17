@@ -171,7 +171,7 @@ class MetaculusClient:
         detail = question_detail(post)
         if detail is None:
             raise MetaculusError(
-                f"Post {post_id} is geen enkele vraag (groep, conditioneel of notebook); "
+                f"Post {post_id} is geen vraag of groepsvraag (conditioneel of notebook); "
                 "die worden nog niet ondersteund."
             )
         return detail
@@ -264,12 +264,19 @@ class MetaculusClient:
             if not c.get("is_soft_deleted")
         ]
 
-    def resolution(self, post_id: int) -> dict:
-        """Status, uitkomst en (bij continue vragen) de schaal van één vraag."""
+    def resolution(self, post_id: int, sub: str | None = None) -> dict:
+        """Status, uitkomst en (bij continue vragen) de schaal van één vraag.
+        Bij een groepsvraag geeft `sub` het label van de deelvraag."""
         post = self._post(post_id)
-        q = post.get("question")
+        if sub is not None:
+            subs = {_sub_label(x): x for x in (post.get("group_of_questions") or {}).get("questions") or []}
+            if sub not in subs:
+                raise MetaculusError(f"Post {post_id} heeft geen deelvraag '{sub}'.")
+            q = subs[sub]
+        else:
+            q = post.get("question")
         if not q:
-            raise MetaculusError(f"Post {post_id} is geen enkele vraag.")
+            raise MetaculusError(f"Post {post_id} is geen enkele vraag; geef de deelvraag op.")
         info = {"post_id": post_id, "type": q.get("type"), "status": q.get("status"), "resolution": q.get("resolution")}
         info["scaling"] = scaling_of(q) if q.get("type") in ("numeric", "discrete", "date") else None
         return info
@@ -284,28 +291,38 @@ class MetaculusClient:
         comment = validation.check_comment(comment)
         post = self._post(post_id)
         q = post.get("question")
-        if not q or "group_of_questions" in post or "conditional" in post:
-            raise MetaculusError(f"Post {post_id} is geen enkele vraag; inzending niet ondersteund.")
+        is_group = "group_of_questions" in post and "conditional" not in post
+        if not is_group and (not q or "conditional" in post):
+            raise MetaculusError(f"Post {post_id} is geen vraag of groepsvraag; inzending niet ondersteund.")
         if not self.is_allowed(post):
             raise NotAllowedError(
                 f"Post {post_id} valt buiten MC_TOURNAMENTS ({', '.join(self.tournaments)}). "
                 "Niets verstuurd."
             )
-        if q.get("status") != "open":
-            raise MetaculusError(f"Vraag {post_id} is niet open (status: {q.get('status')}).")
-
-        body = forecast_body(q, payload)
+        if is_group:
+            bodies = group_forecast_bodies(post, payload)
+            summary = {"post_id": post_id, "type": "group", "subquestions": len(bodies)}
+        else:
+            if q.get("status") != "open":
+                raise MetaculusError(f"Vraag {post_id} is niet open (status: {q.get('status')}).")
+            bodies = [forecast_body(q, payload)]
+            summary = {"post_id": post_id, "question_id": q["id"], "type": q.get("type")}
         comment_body = {
             "on_post": post_id,
             "text": comment,
             "is_private": True,
             "included_forecast": True,
         }
-        summary = {"post_id": post_id, "question_id": q["id"], "type": q.get("type")}
         if dry_run:
-            return {**summary, "dry_run": True, "forecast": _short(body), "comment_words": len(comment.split())}
+            shown = [_short(b) for b in bodies]
+            return {
+                **summary,
+                "dry_run": True,
+                "forecast": shown[0] if not is_group else shown,
+                "comment_words": len(comment.split()),
+            }
 
-        self._request("POST", "questions/forecast/", body=[body])
+        self._request("POST", "questions/forecast/", body=bodies)
         try:
             self._request("POST", "comments/create/", body=comment_body)
         except MetaculusError as exc:
@@ -345,8 +362,83 @@ def _already_forecast(q: dict) -> bool:
     return bool(latest) and not latest.get("end_time")
 
 
+def _sub_label(q: dict) -> str:
+    return (q.get("label") or q.get("title") or str(q.get("id"))).strip()
+
+
+def _open_subquestions(post: dict) -> list[dict]:
+    return [q for q in (post.get("group_of_questions") or {}).get("questions") or [] if q.get("status") == "open"]
+
+
+def summarize_group(post: dict) -> dict | None:
+    """Samenvatting van een groepsvraag; None als er geen open deelvraag is."""
+    subs = (post.get("group_of_questions") or {}).get("questions") or []
+    open_subs = [q for q in subs if q.get("status") == "open"]
+    if not subs:
+        return None
+    closes = sorted(q["scheduled_close_time"] for q in open_subs if q.get("scheduled_close_time"))
+    return {
+        "post_id": post["id"],
+        "question_id": None,
+        "title": post.get("title"),
+        "type": "group",
+        "subquestion_type": subs[0].get("type"),
+        "subquestions": len(open_subs),
+        "scheduled_close_time": closes[0] if closes else None,
+        "already_forecast": bool(open_subs) and all(_already_forecast(q) for q in open_subs),
+        "url": f"https://www.metaculus.com/questions/{post['id']}/",
+    }
+
+
+def _type_details(q: dict) -> dict:
+    out: dict = {}
+    if q.get("type") == "multiple_choice":
+        out["options"] = q.get("options")
+    if q.get("type") in ("numeric", "discrete", "date"):
+        sc = q.get("scaling") or {}
+        out["scaling"] = {
+            "range_min": sc.get("range_min"),
+            "range_max": sc.get("range_max"),
+            "zero_point": sc.get("zero_point"),
+            "open_lower_bound": q.get("open_lower_bound"),
+            "open_upper_bound": q.get("open_upper_bound"),
+        }
+    return out
+
+
+def group_detail(post: dict) -> dict | None:
+    base = summarize_group(post)
+    if base is None:
+        return None
+    g = post["group_of_questions"]
+    subs = []
+    for q in g.get("questions") or []:
+        subs.append(
+            {
+                "label": _sub_label(q),
+                "question_id": q.get("id"),
+                "type": q.get("type"),
+                "status": q.get("status"),
+                "scheduled_close_time": q.get("scheduled_close_time"),
+                "scheduled_resolve_time": q.get("scheduled_resolve_time"),
+                **_type_details(q),
+            }
+        )
+    return {
+        **base,
+        "description": g.get("description"),
+        "resolution_criteria": g.get("resolution_criteria"),
+        "fine_print": g.get("fine_print"),
+        "group_variable": g.get("group_variable"),
+        "tournaments": sorted(post_projects(post)),
+        "subquestions": subs,
+    }
+
+
 def summarize_post(post: dict) -> dict | None:
     """Korte samenvatting voor `metac open`; None voor posts die we overslaan."""
+    if "group_of_questions" in post and "conditional" not in post:
+        return summarize_group(post)
     q = post.get("question")
     if not q or "group_of_questions" in post or "conditional" in post or "notebook" in post:
         return None
@@ -362,6 +454,8 @@ def summarize_post(post: dict) -> dict | None:
 
 
 def question_detail(post: dict) -> dict | None:
+    if "group_of_questions" in post:
+        return group_detail(post)
     base = summarize_post(post)
     if base is None:
         return None
@@ -376,18 +470,8 @@ def question_detail(post: dict) -> dict | None:
         "open_time": q.get("open_time"),
         "scheduled_resolve_time": q.get("scheduled_resolve_time"),
         "tournaments": sorted(post_projects(post)),
+        **_type_details(q),
     }
-    if q.get("type") == "multiple_choice":
-        detail["options"] = q.get("options")
-    if q.get("type") in ("numeric", "discrete", "date"):
-        sc = q.get("scaling") or {}
-        detail["scaling"] = {
-            "range_min": sc.get("range_min"),
-            "range_max": sc.get("range_max"),
-            "zero_point": sc.get("zero_point"),
-            "open_lower_bound": q.get("open_lower_bound"),
-            "open_upper_bound": q.get("open_upper_bound"),
-        }
     return detail
 
 
@@ -466,6 +550,28 @@ def forecast_body(q: dict, payload: dict) -> dict:
     else:
         raise validation.ValidationError(f"Vraagtype '{qtype}' wordt niet ondersteund.")
     return body
+
+
+def group_forecast_bodies(post: dict, payload: dict) -> list[dict]:
+    """Eén forecast-body per open deelvraag van een groepsvraag.
+
+    payload: {"type": "group", "forecasts": {label: payload}}. Elke open deelvraag
+    moet een voorspelling krijgen (een gemiste deelvraag kost in het toernooi
+    punten), en er mag niets bij zitten voor een gesloten of onbekende deelvraag."""
+    if payload.get("type") != "group":
+        raise validation.ValidationError("Dit is een groepsvraag. Gebruik --group-file met een voorspelling per deelvraag.")
+    given: dict = payload["forecasts"]
+    open_subs = {_sub_label(q): q for q in _open_subquestions(post)}
+    if not open_subs:
+        raise MetaculusError(f"Groepsvraag {post['id']} heeft geen open deelvragen.")
+    missing = sorted(set(open_subs) - set(given))
+    extra = sorted(set(given) - set(open_subs))
+    if missing or extra:
+        raise validation.ValidationError(
+            f"Deelvragen kloppen niet. Open deelvragen: {sorted(open_subs)}. "
+            f"Ontbreekt: {missing or 'niets'}. Onbekend of gesloten: {extra or 'niets'}."
+        )
+    return [forecast_body(open_subs[label], given[label]) for label in open_subs]
 
 
 def _short(body: dict) -> dict:

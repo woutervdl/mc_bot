@@ -59,12 +59,19 @@ def tool_submit_forecast(
     probability: float | None = None,
     percentiles: list[float] | None = None,
     options: dict[str, float] | None = None,
+    group: dict[str, dict] | None = None,
     preview: bool = False,
 ) -> dict:
     """Dien een voorspelling met opmerking in. Geef precies één van:
-    probability (binair), percentiles ([P5, P25, P50, P75, P95]) of options ({optie: kans}).
+    probability (binair), percentiles ([P5, P25, P50, P75, P95]), options ({optie: kans})
+    of group ({deelvraag: {"binary": p} | {"percentiles": [...]} | {"options": {...}}}) bij een groepsvraag.
     Met preview=True wordt alles opgebouwd maar niets verstuurd."""
-    payload = forecast.build_payload(binary=probability, percentiles=percentiles, options=options)
+    if group is not None:
+        if any(x is not None for x in (probability, percentiles, options)):
+            raise ValueError("Geef group óf probability/percentiles/options, niet beide.")
+        payload = forecast.build_group_payload(group)
+    else:
+        payload = forecast.build_payload(binary=probability, percentiles=percentiles, options=options)
     return _client().submit(post_id, payload, comment, dry_run=preview)
 
 
