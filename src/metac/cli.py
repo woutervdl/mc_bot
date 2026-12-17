@@ -81,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("id", type=int, help="Post-id, het getal in metaculus.com/questions/<id>/")
     show.set_defaults(func=cmd_show)
 
-    news_ = sub.add_parser("news", help="Recent nieuws zoeken (bron uit MC_NEWS_SOURCE, standaard gdelt)")
+    news_ = sub.add_parser("news", help="Recent nieuws zoeken (bron uit MC_NEWS_SOURCE, standaard google)")
     news_.add_argument("query", help='Zoekopdracht, bijvoorbeeld \'"Federal Reserve" rate\'')
     news_.add_argument("--days", type=int, default=30, help="Hoeveel dagen terug (1-90, standaard 30)")
     news_.add_argument("--limit", type=int, default=10, help="Hoeveel artikelen (1-50, standaard 10)")

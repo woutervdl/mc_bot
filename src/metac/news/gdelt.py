@@ -23,30 +23,16 @@ from __future__ import annotations
 import json
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
+from . import http
 from .base import Article, NewsError, Transport, check_args
 
 API_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 MIN_INTERVAL = 5.0  # seconden tussen verzoeken, op verzoek van GDELT
 MAX_RECORDS = 250
 RETRY_WAITS = (5.0, 10.0, 20.0)  # wachttijd voor herpoging 1, 2 en 3
-RETRYABLE = -1  # pseudo-status van het transport voor een verbroken verbinding of time-out
-
-
-def _urllib_transport(url: str, headers: dict) -> tuple[int, bytes]:
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return resp.status, resp.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
-    except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
-        # GDELT verbreekt bij drukte soms de verbinding in plaats van 429 te sturen.
-        reason = getattr(exc, "reason", exc)
-        return RETRYABLE, str(reason).encode()
+RETRYABLE = http.RETRYABLE
 
 
 _SPACE_BEFORE_PUNCT = re.compile(r"\s+([,.:;!?%)])")
@@ -58,6 +44,11 @@ def clean_title(title: str) -> str:
     t = " ".join((title or "").split())
     t = _SPACE_BEFORE_PUNCT.sub(r"\1", t)
     return _SPLIT_DECIMAL.sub(r"\1.\2", t)
+
+
+def _busy(status: int, text: str) -> bool:
+    """GDELT meldt een rate limit als 429, als platte tekst of door de verbinding te verbreken."""
+    return status in (429, RETRYABLE) or "limit requests" in text.lower()
 
 
 def _iso(seendate: str) -> str:
@@ -80,7 +71,7 @@ class GdeltSource:
         sleep=time.sleep,
         clock=time.monotonic,
     ) -> None:
-        self._transport = transport or _urllib_transport
+        self._transport = transport or http.default_transport
         self.language = language
         self._min_interval = min_interval
         self._retry_waits = tuple(retry_waits)
@@ -99,7 +90,7 @@ class GdeltSource:
             if wait > 0:
                 self._sleep(wait)
         try:
-            return self._transport(url, {"User-Agent": "mc_bot/0.1", "Accept": "application/json"})
+            return self._transport(url, {"User-Agent": http.USER_AGENT, "Accept": "application/json"})
         finally:
             self._last = self._clock()
 
@@ -116,21 +107,17 @@ class GdeltSource:
         }
         url = f"{API_URL}?{urllib.parse.urlencode(params)}"
 
-        waits = iter(self._retry_waits)
-        while True:
-            status, raw = self._get(url)
-            text = raw.decode("utf-8", errors="replace").strip() if raw else ""
-            busy = status in (429, RETRYABLE) or "limit requests" in text.lower()
-            if not busy:
-                break
-            wait = next(waits, None)
-            if wait is None:
-                tries = len(self._retry_waits) + 1
-                raise NewsError(
-                    f"GDELT is overbelast of weigert ons (rate limit) na {tries} pogingen. "
-                    "Ga verder met WebSearch of probeer het over een paar minuten opnieuw."
-                )
-            self._sleep(wait)
+        status, text, tries = http.get_with_retries(
+            lambda: self._get(url),
+            _busy,
+            self._retry_waits,
+            self._sleep,
+        )
+        if _busy(status, text):
+            raise NewsError(
+                f"GDELT is overbelast of weigert ons (rate limit) na {tries} pogingen. "
+                "Ga verder met WebSearch of probeer het over een paar minuten opnieuw."
+            )
         if status >= 400:
             raise NewsError(f"GDELT gaf {status}: {text[:300]}")
         if not text:

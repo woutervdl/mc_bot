@@ -5,7 +5,7 @@ import json
 import pytest
 
 from metac import client as client_mod
-from metac.news import gdelt as gdelt_mod
+from metac.news import http as news_http
 
 
 @pytest.fixture(autouse=True)
@@ -16,7 +16,7 @@ def no_network(monkeypatch):
         raise AssertionError("Test probeerde een echte netwerkaanroep te doen.")
 
     monkeypatch.setattr(client_mod, "_urllib_transport", refuse)
-    monkeypatch.setattr(gdelt_mod, "_urllib_transport", refuse)
+    monkeypatch.setattr(news_http, "urllib_transport", refuse)
     monkeypatch.delenv("MC_NEWS_SOURCE", raising=False)
     monkeypatch.delenv("MC_TOURNAMENTS", raising=False)
     monkeypatch.delenv("METACULUS_API_BASE_URL", raising=False)
