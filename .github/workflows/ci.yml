@@ -19,9 +19,23 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
+  docker:
+    # Dezelfde tests in de ontwikkelcontainer, zodat de Dockerfile niet stilletjes kapotgaat.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t mc_bot-dev .
+      - run: docker run --rm mc_bot-dev
+      - run: docker run --rm mc_bot-dev metac --help
+
   secrets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Gitleaks (bestanden scannen)
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest dir /repo --redact --verbose
+        with:
+          fetch-depth: 0 # hele geschiedenis, ook een geheim dat later is weggehaald
+      # Vaste versie: een nieuwe gitleaks-release mag de CI niet onverwacht veranderen.
+      - name: Gitleaks (hele git-geschiedenis)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --verbose
+      - name: Gitleaks (werkmap)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 dir /repo --redact --verbose

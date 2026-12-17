@@ -1,0 +1,11 @@
+{
+  "name": "mc_bot",
+  "build": { "dockerfile": "../Dockerfile", "context": ".." },
+  "workspaceFolder": "/app",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/app,type=bind",
+  "remoteUser": "dev",
+  "postCreateCommand": "pytest -q",
+  "customizations": {
+    "vscode": { "extensions": ["ms-python.python"] }
+  }
+}
