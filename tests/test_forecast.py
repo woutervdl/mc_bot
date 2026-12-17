@@ -91,3 +91,13 @@ def test_near_open_bound_keeps_tail_mass():
     cdf = percentiles_to_cdf([1, 20, 40, 60, 80], s)
     check_cdf(cdf, s)
     assert cdf[0] > 0.02
+
+
+def test_far_closed_bound_gets_no_tail_mass():
+    # Gesloten ondergrens ver onder P5 (zoals een datumvraag die in 2022 begint):
+    # de staart loopt dood vlak onder P5 in plaats van lineair tot de grens.
+    s = Scaling(0, 100, None, False, True)
+    cdf = percentiles_to_cdf([80, 85, 90, 95, 99], s)
+    check_cdf(cdf, s)
+    assert _at(cdf, s, 50) < 0.015
+    assert _at(cdf, s, 80) == pytest.approx(0.05, abs=0.02)

@@ -111,18 +111,10 @@ def _anchor_points(values: list[float], s: Scaling) -> list[tuple[float, float]]
     points = [(level, s.to_location(v)) for level, v in adjusted]
     if not all(math.isfinite(loc) for _, loc in points):
         raise validation.ValidationError("Percentiel ligt onder het nulpunt van de log-schaal.")
-    if s.open_lower_bound:
-        if points[0][1] > 0:
-            mass = _tail_mass(points[0], points[1], 0.0)
-            points.insert(0, (mass, 0.0))
-    else:
-        points.insert(0, (0.0, 0.0))
-    if s.open_upper_bound:
-        if points[-1][1] < 1:
-            mass = _tail_mass(points[-1], points[-2], 1.0, upper=True)
-            points.append((1 - mass, 1.0))
-    else:
-        points.append((1.0, 1.0))
+    if points[0][1] > 0:
+        points[:0] = reversed(_tail_points(points[0], points[1], 0.0, s.open_lower_bound))
+    if points[-1][1] < 1:
+        points.extend(_tail_points(points[-1], points[-2], 1.0, s.open_upper_bound, upper=True))
 
     # Strikt oplopende posities. Vallen twee punten samen (bijv. door de
     # buffer bij een gesloten grens), dan telt de hoogste kans.
@@ -137,25 +129,39 @@ def _anchor_points(values: list[float], s: Scaling) -> list[tuple[float, float]]
     return merged
 
 
-def _tail_mass(
-    edge: tuple[float, float], inner: tuple[float, float], bound: float, upper: bool = False
-) -> float:
-    """Kans voorbij een open grens, als de grens buiten P5 of P95 ligt.
+def _tail_points(
+    edge: tuple[float, float],
+    inner: tuple[float, float],
+    bound: float,
+    is_open: bool,
+    upper: bool = False,
+) -> list[tuple[float, float]]:
+    """(kans, positie)-punten tussen het buitenste percentiel en de grens, naar buiten toe.
 
-    De staart loopt vanaf het buitenste percentiel door met de halve helling
-    van het buitenste segment (P5-P25 of P75-P95): dikker dan de kern, maar hij
-    raakt nul als de grens ver weg ligt. Hooguit de helft van de staartkans
-    (2,5%) ligt voorbij de grens, zoals in de oorspronkelijke opbouw. De vloer
-    van Metaculus (0,1%) komt er in `_standardize` bij.
+    De staart loopt vanaf P5 (of P95) door met de halve helling van het
+    buitenste segment (P5-P25 of P75-P95): dikker dan de kern, maar hij raakt
+    nul als de grens ver weg ligt. Zo komt er geen kans terecht op waarden ver
+    van de verdeling, zoals datums in het verleden of 2,5% voorbij een open
+    grens. Bij een open grens ligt er hooguit de helft van de staartkans (2,5%)
+    voorbij; de vloer van Metaculus (0,1%) komt er in `_standardize` bij.
     """
     (edge_level, edge_loc), (inner_level, inner_loc) = edge, inner
     tail = 1 - edge_level if upper else edge_level
+
+    def level(mass: float) -> float:
+        return 1 - mass if upper else mass
+
+    cap = tail / 2 if is_open else 0.0
     width = abs(inner_loc - edge_loc)
     if width == 0:
-        return tail / 2
+        return [(level(cap), bound)]
     slope = abs(inner_level - edge_level) / width / 2
-    mass = tail - slope * abs(edge_loc - bound)
-    return min(max(mass, 0.0), tail / 2)
+    reach = tail / slope  # afstand waarop de staart nul raakt
+    if reach >= abs(edge_loc - bound):
+        mass = min(max(tail - slope * abs(edge_loc - bound), 0.0), cap)
+        return [(level(mass), bound)]
+    zero = edge_loc + reach if upper else edge_loc - reach
+    return [(level(0.0), zero), (level(0.0), bound)]
 
 
 def _interpolate(points: list[tuple[float, float]], x: float) -> float:
