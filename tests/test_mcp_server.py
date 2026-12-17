@@ -14,7 +14,7 @@ COMMENT = "This forecast rests on a base rate and recent news. " * 6
 
 def test_tools_are_registered():
     tools = asyncio.run(mcp_server.build_server().list_tools())
-    assert {t.name for t in tools} == {"budget", "open_questions", "get_question", "submit_forecast"}
+    assert {t.name for t in tools} == {"budget", "open_questions", "get_question", "search_news", "submit_forecast"}
 
 
 def test_submit_tool_goes_through_client_rules(fake, monkeypatch):

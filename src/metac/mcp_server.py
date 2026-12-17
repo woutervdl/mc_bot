@@ -7,7 +7,7 @@ alleen tool-aanroepen naar die functies.
 
 from __future__ import annotations
 
-from . import budget, forecast
+from . import budget, forecast, news
 from .client import MetaculusClient
 
 INSTRUCTIONS = (
@@ -36,6 +36,12 @@ def tool_get_question(post_id: int) -> dict:
     return _client().question(post_id)
 
 
+def tool_search_news(query: str, days: int = 30, limit: int = 10) -> list[dict]:
+    """Recente nieuwsartikelen (kop, url, datum, bron) uit de ingestelde nieuwsbron.
+    Open een artikel zelf voordat je het als bron noemt."""
+    return [a.to_dict() for a in news.search(query, days=days, limit=limit)]
+
+
 def tool_submit_forecast(
     post_id: int,
     comment: str,
@@ -58,6 +64,7 @@ def build_server():
     server.tool(name="budget")(tool_budget)
     server.tool(name="open_questions")(tool_open_questions)
     server.tool(name="get_question")(tool_get_question)
+    server.tool(name="search_news")(tool_search_news)
     server.tool(name="submit_forecast")(tool_submit_forecast)
     return server
 
