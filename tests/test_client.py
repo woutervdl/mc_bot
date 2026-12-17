@@ -216,3 +216,43 @@ def test_discrete_uses_inbound_outcome_count(fake):
     cdf = fake.posted("/questions/forecast/")[0]["json"][0]["continuous_cdf"]
     assert len(cdf) == 12
     forecast.check_cdf(cdf, forecast.Scaling(-0.5, 10.5, None, False, False, 12))
+
+
+# ---------- uitgekomen vragen ----------
+
+
+def test_my_results_reads_scores_per_question(fake):
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
+    listed = make_post(101, 201, status="resolved", actual_resolve_time="2026-12-20T00:00:00Z")
+    group = {"id": 103, "group_of_questions": {"questions": []}, "projects": {}}
+    fake.add("GET", "/posts/", {"results": [listed, group], "next": None})
+    detail = make_post(
+        101,
+        201,
+        status="resolved",
+        resolution="yes",
+        actual_resolve_time="2026-12-20T00:00:00Z",
+        my_forecasts={
+            "latest": {"forecast_values": [0.3, 0.7], "end_time": None},
+            "score_data": {"baseline_score": 48.5, "peer_score": 3.2, "coverage": 1.0, "note": "x"},
+        },
+    )
+    fake.add("GET", "/posts/101/", detail)
+
+    rows = client(fake).my_results(pause=0)
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["resolution"] == "yes"
+    assert row["my_forecast"] == {"probability_yes": 0.7}
+    assert row["scores"] == {"baseline_score": 48.5, "peer_score": 3.2, "coverage": 1.0}
+    q = fake.calls[1]["query"]
+    assert "forecaster_id=7" in q and "statuses=resolved" in q
+
+
+def test_my_results_since_skips_older_without_detail_request(fake):
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
+    old = make_post(101, 201, status="resolved", actual_resolve_time="2026-11-01T00:00:00Z")
+    fake.add("GET", "/posts/", {"results": [old], "next": None})
+    assert client(fake).my_results(since="2026-12-01", pause=0) == []
+    assert not [c for c in fake.calls if c["path"] == "/posts/101/"]

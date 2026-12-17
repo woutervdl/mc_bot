@@ -79,6 +79,12 @@ def cmd_news(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_results(args: argparse.Namespace) -> int:
+    rows = MetaculusClient().my_results(since=args.since, limit=args.limit)
+    _print(rows)
+    return 0
+
+
 def cmd_whoami(_: argparse.Namespace) -> int:
     _print(MetaculusClient().me())
     return 0
@@ -106,6 +112,11 @@ def build_parser() -> argparse.ArgumentParser:
     news_.add_argument("--limit", type=int, default=10, help="Hoeveel artikelen (1-50, standaard 10)")
     news_.add_argument("--source", help=f"Bron, overschrijft MC_NEWS_SOURCE ({', '.join(sorted(news.SOURCES))})")
     news_.set_defaults(func=cmd_news)
+
+    results = sub.add_parser("results", help="Uitgekomen vragen met eigen voorspelling, uitkomst en score")
+    results.add_argument("--since", help="Alleen vragen uitgekomen op of na deze datum (JJJJ-MM-DD)")
+    results.add_argument("--limit", type=int, default=20, help="Hoeveel vragen hooguit (standaard 20)")
+    results.set_defaults(func=cmd_results)
 
     submit = sub.add_parser("submit", help="Voorspelling met opmerking indienen")
     submit.add_argument("id", type=int, help="Post-id")

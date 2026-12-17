@@ -176,6 +176,34 @@ class MetaculusClient:
             )
         return detail
 
+    def my_results(self, since: str | None = None, limit: int = 20, pause: float = 1.5) -> list[dict]:
+        """Uitgekomen vragen waarop dit account heeft voorspeld, met uitkomst en score.
+
+        De lijst van `/posts/` bevat geen eigen voorspellingen en scores, dus per
+        vraag is een detailverzoek nodig. Metaculus (Cloudflare) knijpt af na
+        ongeveer tien snelle verzoeken; daarom wacht de client `pause` seconden
+        tussen detailverzoeken en haalt hij er hooguit `limit` op."""
+        params: dict = {
+            "forecaster_id": self.me()["id"],
+            "statuses": "resolved",
+            "limit": min(max(limit, 1), PAGE_SIZE),
+            "order_by": "-actual_resolve_time",
+        }
+        data = self._request("GET", "posts/", params=params)
+        results: list[dict] = []
+        for item in data.get("results", []):
+            if "question" not in item or "group_of_questions" in item or "conditional" in item:
+                continue
+            resolved_at = (item.get("question") or {}).get("actual_resolve_time") or item.get("actual_resolve_time")
+            if since and resolved_at and resolved_at[:10] < since:
+                continue
+            if results:
+                time.sleep(pause)
+            row = result_row(self._post(item["id"]))
+            if row is not None:
+                results.append(row)
+        return results
+
     # ---------- schrijven ----------
 
     def submit(self, post_id: int, payload: dict, comment: str, dry_run: bool = False) -> dict:
@@ -291,6 +319,42 @@ def question_detail(post: dict) -> dict | None:
             "open_upper_bound": q.get("open_upper_bound"),
         }
     return detail
+
+
+def _my_last_forecast(q: dict) -> dict | None:
+    """Laatste eigen voorspelling in leesbare vorm (kans op JA, of per optie)."""
+    mf = q.get("my_forecasts") or {}
+    latest = mf.get("latest") or ((mf.get("history") or [None])[-1])
+    if not latest:
+        return None
+    values = latest.get("forecast_values")
+    qtype = q.get("type")
+    if qtype == "binary" and values and len(values) == 2:
+        return {"probability_yes": values[1]}
+    if qtype == "multiple_choice" and values:
+        return dict(zip(q.get("options") or [], values))
+    if latest.get("centers"):
+        return {"median": latest["centers"][0]}
+    return None
+
+
+def result_row(post: dict) -> dict | None:
+    """Uitkomst en eigen score van één uitgekomen vraag; None als er niets te melden is."""
+    q = post.get("question")
+    if not q or "group_of_questions" in post or "conditional" in post:
+        return None
+    score_data = (q.get("my_forecasts") or {}).get("score_data") or {}
+    scores = {k: v for k, v in score_data.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    return {
+        "post_id": post["id"],
+        "title": q.get("title") or post.get("title"),
+        "type": q.get("type"),
+        "resolved_at": q.get("actual_resolve_time"),
+        "resolution": q.get("resolution"),
+        "my_forecast": _my_last_forecast(q),
+        "scores": scores,
+        "url": f"https://www.metaculus.com/questions/{post['id']}/",
+    }
 
 
 def scaling_of(q: dict) -> forecast.Scaling:

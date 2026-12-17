@@ -42,6 +42,12 @@ def tool_search_news(query: str, days: int = 30, limit: int = 10) -> list[dict]:
     return [a.to_dict() for a in news.search(query, days=days, limit=limit)]
 
 
+def tool_my_results(since: str | None = None, limit: int = 20) -> list[dict]:
+    """Uitgekomen vragen waarop de bot voorspelde, met uitkomst en score.
+    since: alleen vragen uitgekomen op of na deze datum (JJJJ-MM-DD)."""
+    return _client().my_results(since=since, limit=limit)
+
+
 def tool_submit_forecast(
     post_id: int,
     comment: str,
@@ -65,6 +71,7 @@ def build_server():
     server.tool(name="open_questions")(tool_open_questions)
     server.tool(name="get_question")(tool_get_question)
     server.tool(name="search_news")(tool_search_news)
+    server.tool(name="my_results")(tool_my_results)
     server.tool(name="submit_forecast")(tool_submit_forecast)
     return server
 
