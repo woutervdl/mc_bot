@@ -28,6 +28,7 @@ from pathlib import Path
 from . import forecast, validation
 
 DEFAULT_PATH = Path("notes/logboek/voorspellingen.jsonl")
+BACKTEST_PATH = Path("notes/logboek/backtest.jsonl")
 TYPES = ("binary", "numeric", "discrete", "date", "multiple_choice")
 
 
@@ -84,6 +85,13 @@ def check_record(record: dict) -> dict:
     clean.setdefault("date", date.today().isoformat())
     clean["estimates"] = {str(k): _check_value(qtype, v, f"schatter {k}") for k, v in estimates.items()}
     clean["final"] = _check_value(qtype, record["final"], "final")
+    if "leak" in clean and not isinstance(clean["leak"], bool):
+        raise validation.ValidationError("leak moet true of false zijn.")
+    if "as_of" in clean:
+        try:
+            date.fromisoformat(str(clean["as_of"]))
+        except ValueError as exc:
+            raise validation.ValidationError("as_of moet een datum zijn (JJJJ-MM-DD).") from exc
     return clean
 
 

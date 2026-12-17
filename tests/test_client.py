@@ -273,3 +273,15 @@ def test_staff_comments_asks_only_staff_and_drops_deleted(fake):
     assert rows == [{"date": "2026-12-01", "author": "mod", "text": "Miller counts."}]
     q = fake.calls[0]["query"]
     assert "author_is_staff=true" in q and "post=43321" in q
+
+
+def test_backtest_questions_hide_outcome_and_respect_cutoff(fake):
+    new = make_post(201, 301, status="resolved", resolution="yes", open_time="2026-10-05T12:00:00Z",
+                    actual_close_time="2026-10-20T00:00:00Z")
+    old = make_post(202, 302, status="resolved", resolution="no", open_time="2026-03-01T00:00:00Z")
+    group = {"id": 203, "group_of_questions": {"questions": []}, "projects": {}}
+    fake.add("GET", "/posts/", {"results": [new, old, group]})
+    rows = client(fake).backtest_questions("fall-futureeval-2026", after="2026-07-01")
+    assert rows == [{"post_id": 201, "title": "Test question 201?", "type": "binary",
+                     "as_of": "2026-10-05", "closed": "2026-10-20"}]
+    assert "statuses=resolved" in fake.calls[0]["query"]

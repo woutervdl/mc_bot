@@ -204,6 +204,46 @@ class MetaculusClient:
                 results.append(row)
         return results
 
+    def backtest_questions(
+        self, tournament: str, after: str = "2026-07-01", limit: int = 10, offset: int = 0
+    ) -> list[dict]:
+        """Uitgekomen enkele vragen uit een toernooi, zonder uitkomst, voor een backtest.
+
+        `after`: alleen vragen die na deze datum openden, zodat de uitkomst na de
+        kennisgrens van het model ligt. `as_of` is de peildatum: de dag waarop de
+        vraag opende. Nieuws en bronnen van daarna zijn verboden terrein."""
+        data = self._request(
+            "GET",
+            "posts/",
+            params={
+                "tournaments": tournament,
+                "statuses": "resolved",
+                "limit": PAGE_SIZE,
+                "offset": offset,
+                "order_by": "-actual_close_time",
+            },
+        )
+        out: list[dict] = []
+        for post in data.get("results", []):
+            q = post.get("question")
+            if not q or "group_of_questions" in post or "conditional" in post or "notebook" in post:
+                continue
+            opened = (q.get("open_time") or post.get("open_time") or "")[:10]
+            if not opened or opened < after:
+                continue
+            out.append(
+                {
+                    "post_id": post["id"],
+                    "title": q.get("title") or post.get("title"),
+                    "type": q.get("type"),
+                    "as_of": opened,
+                    "closed": (q.get("actual_close_time") or post.get("actual_close_time") or "")[:10],
+                }
+            )
+            if len(out) >= limit:
+                break
+        return out
+
     def staff_comments(self, post_id: int, limit: int = 10) -> list[dict]:
         """Opmerkingen van Metaculus-medewerkers bij een vraag, nieuwste eerst.
 

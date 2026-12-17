@@ -65,14 +65,29 @@ def cmd_comments(args: argparse.Namespace) -> int:
 
 def cmd_news(args: argparse.Namespace) -> int:
     source = news.get_source(args.source)
-    articles = source.search(args.query, days=args.days, limit=args.limit)
-    _print({"source": source.name, "query": args.query, "articles": [a.to_dict() for a in articles]})
+    if args.before:
+        articles = source.search(args.query, days=args.days, limit=args.limit, before=args.before)
+    else:
+        articles = source.search(args.query, days=args.days, limit=args.limit)
+    out = {"source": source.name, "query": args.query, "articles": [a.to_dict() for a in articles]}
+    if args.before:
+        out["before"] = args.before
+    _print(out)
     return 0
 
 
 def cmd_results(args: argparse.Namespace) -> int:
     rows = MetaculusClient().my_results(since=args.since, limit=args.limit)
     _print(rows)
+    return 0
+
+
+def cmd_backtest(args: argparse.Namespace) -> int:
+    _print(
+        MetaculusClient().backtest_questions(
+            args.tournament, after=args.after, limit=args.limit, offset=args.offset
+        )
+    )
     return 0
 
 
@@ -86,8 +101,11 @@ def cmd_log(args: argparse.Namespace) -> int:
 def cmd_score(args: argparse.Namespace) -> int:
     """Scoor elke schatter op uitgekomen vragen uit het logboek."""
     client = MetaculusClient()
-    scored, open_count = [], 0
+    scored, open_count, leaks = [], 0, 0
     for i, record in enumerate(journal.read(Path(args.journal))):
+        if record.get("leak") and not args.include_leaks:
+            leaks += 1
+            continue
         if i:
             time.sleep(args.pause)  # Cloudflare knijpt af na ~10 snelle verzoeken
         info = client.resolution(record["post_id"])
@@ -98,7 +116,14 @@ def cmd_score(args: argparse.Namespace) -> int:
         scored.append(
             {"post_id": record["post_id"], "resolution": res, "scores": journal.score_record(record, res, info["scaling"])}
         )
-    _print({"summary": journal.summarize(scored), "not_resolved": open_count, "questions": scored})
+    _print(
+        {
+            "summary": journal.summarize(scored),
+            "not_resolved": open_count,
+            "skipped_leaks": leaks,
+            "questions": scored,
+        }
+    )
     return 0
 
 
@@ -132,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     news_.add_argument("query", help='Zoekopdracht, bijvoorbeeld \'"Federal Reserve" rate\'')
     news_.add_argument("--days", type=int, default=30, help="Hoeveel dagen terug (1-90, standaard 30)")
     news_.add_argument("--limit", type=int, default=10, help="Hoeveel artikelen (1-50, standaard 10)")
+    news_.add_argument("--before", help="Alleen nieuws vóór deze datum (JJJJ-MM-DD), voor backtests")
     news_.add_argument("--source", help=f"Bron, overschrijft MC_NEWS_SOURCE ({', '.join(sorted(news.SOURCES))})")
     news_.set_defaults(func=cmd_news)
 
@@ -140,6 +166,13 @@ def build_parser() -> argparse.ArgumentParser:
     results.add_argument("--limit", type=int, default=20, help="Hoeveel vragen hooguit (standaard 20)")
     results.set_defaults(func=cmd_results)
 
+    bt = sub.add_parser("backtest", help="Uitgekomen vragen zonder uitkomst, om achteraf te voorspellen")
+    bt.add_argument("--tournament", default="fall-futureeval-2026", help="Slug of id van het toernooi")
+    bt.add_argument("--after", default="2026-07-01", help="Alleen vragen die na deze datum openden (na de kennisgrens)")
+    bt.add_argument("--limit", type=int, default=10)
+    bt.add_argument("--offset", type=int, default=0, help="Sla de eerste N van de lijst van Metaculus over")
+    bt.set_defaults(func=cmd_backtest)
+
     log = sub.add_parser("log", help="Voorspelling met alle schattingen toevoegen aan het logboek (JSONL)")
     log.add_argument("--file", required=True, help="JSON-bestand met post_id, type, estimates en final")
     log.add_argument("--journal", default=str(journal.DEFAULT_PATH), help="Pad naar het logboek")
@@ -147,6 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     score = sub.add_parser("score", help="Scores per schatter op uitgekomen vragen uit het logboek")
     score.add_argument("--journal", default=str(journal.DEFAULT_PATH), help="Pad naar het logboek")
+    score.add_argument("--include-leaks", action="store_true", help="Ook backtestvragen met een lek meetellen")
     score.add_argument("--pause", type=float, default=1.5, help="Seconden tussen verzoeken (rate limit)")
     score.set_defaults(func=cmd_score)
 

@@ -81,3 +81,24 @@ def test_cli_log_and_score(tmp_path, fake, monkeypatch, capsys):
     assert out["not_resolved"] == 1
     assert out["summary"]["best_count"] == {"buitenkant": 1}
     assert out["questions"][0]["scores"]["buitenkant"] > 0
+
+
+def test_score_skips_leaks_unless_asked(tmp_path, fake, monkeypatch, capsys):
+    from metac import client as client_mod
+
+    monkeypatch.setattr(client_mod, "_urllib_transport", fake)
+    path = tmp_path / "b.jsonl"
+    journal.append({**BINARY, "post_id": 5, "as_of": "2026-10-01", "leak": True}, path)
+    fake.add("GET", "/posts/5/", make_post(5, 15, status="resolved", resolution="yes"))
+    assert main(["score", "--journal", str(path), "--pause", "0"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["skipped_leaks"] == 1 and out["summary"]["questions"] == 0
+    assert main(["score", "--journal", str(path), "--pause", "0", "--include-leaks"]) == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["questions"] == 1
+
+
+def test_leak_and_as_of_are_checked():
+    with pytest.raises(ValidationError):
+        journal.check_record({**BINARY, "leak": "ja"})
+    with pytest.raises(ValidationError):
+        journal.check_record({**BINARY, "as_of": "oktober"})

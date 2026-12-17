@@ -47,8 +47,13 @@ def get_source(name: str | None = None) -> NewsSource:
     return factory()
 
 
-def search(query: str, days: int = 30, limit: int = 10, source: str | None = None) -> list[Article]:
-    return get_source(source).search(query, days=days, limit=limit)
+def search(
+    query: str, days: int = 30, limit: int = 10, source: str | None = None, before: str | None = None
+) -> list[Article]:
+    src = get_source(source)
+    if before is None:  # bronnen van derden hoeven `before` niet te kennen
+        return src.search(query, days=days, limit=limit)
+    return src.search(query, days=days, limit=limit, before=before)
 
 
 __all__ = ["Article", "NewsError", "NewsSource", "SOURCES", "get_source", "search", "configured_source_name"]
