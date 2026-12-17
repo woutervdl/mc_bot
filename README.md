@@ -47,6 +47,7 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac budget` | Hoeveel vragen deze run mag verwerken |
 | `metac open [--all]` | Open vragen in `MC_TOURNAMENTS` die nog geen voorspelling hebben |
 | `metac show <id>` | Volledige vraag, inclusief bereik en opties |
+| `metac news "<zoekopdracht>" [--days 30] [--limit 10]` | Recent nieuws uit de ingestelde nieuwsbron |
 | `metac submit <id> ... --dry-run` | Alleen lokaal valideren |
 | `metac submit <id> ... --preview` | Vraag ophalen en inzending opbouwen, niets versturen |
 | `metac submit <id> ...` | Voorspelling plus privé-opmerking indienen |
@@ -59,9 +60,28 @@ discreet en datum; de client bouwt daar zelf de CDF van) of
 Standaard is dat alleen `bot-testing-area`, het oefentoernooi. Voor MiniBench
 of het seizoenstoernooi zet je bijvoorbeeld `MC_TOURNAMENTS="minibench"`.
 
+## Nieuwsbronnen
+
+`metac news` en de MCP-tool `search_news` praten met een uitwisselbare bron in
+`src/metac/news/`. Elke bron is een klasse met een `name` en één methode
+`search(query, days, limit)` die `Article`s teruggeeft (kop, url, datum, bron,
+optioneel samenvatting). Kiezen gaat met `MC_NEWS_SOURCE` of `--source`.
+
+| Bron | Kosten | Sleutel | Wat je krijgt |
+| --- | --- | --- | --- |
+| `gdelt` (standaard) | gratis | geen | koppen, url, datum en domein; geen artikeltekst |
+
+Een bron toevoegen (bijvoorbeeld AskNews): maak `src/metac/news/asknews.py` met
+een klasse die sleutels uit de omgeving leest, zet hem in `SOURCES` in
+`src/metac/news/__init__.py` en schrijf tests met een nep-transport zoals in
+`tests/test_news.py`. CLI, MCP-server en skills hoeven niet te veranderen.
+
+In de cloudomgeving moet de host van de bron in het netwerkbeleid staan; voor
+GDELT is dat `api.gdeltproject.org`.
+
 ## MCP-server
 
-`metac-mcp` start een MCP-server (stdio) met dezelfde vier functies als tools:
-`budget`, `open_questions`, `get_question` en `submit_forecast`. Hij gebruikt
+`metac-mcp` start een MCP-server (stdio) met dezelfde functies als tools:
+`budget`, `open_questions`, `get_question`, `search_news` en `submit_forecast`. Hij gebruikt
 dezelfde client en dezelfde regels. Installeren met `pip install -e ".[mcp]"`.
 Om hem in Claude Code te gebruiken: `claude mcp add metac -- metac-mcp`.

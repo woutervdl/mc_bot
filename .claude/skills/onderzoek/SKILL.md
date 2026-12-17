@@ -9,10 +9,16 @@ Doel: een dossier van hooguit 400 woorden waar drie schatters onafhankelijk mee 
 
 ## Werkwijze
 1. **Basiscijfer eerst.** Zoek hoe vaak dit soort gebeurtenis historisch voorkomt. Noteer de referentieklasse en het getal.
-2. **Actuele stand.** Zoek nieuws van de afgelopen 30 dagen, ook via AskNews als `metac news` beschikbaar is.
+2. **Actuele stand.** Zoek nieuws van de afgelopen 30 dagen met `metac news "<zoekopdracht>" --days 30`, en vul aan met WebSearch. Zie hieronder.
 3. **Resolutiebron.** Open de bron die de vraag beslist en noteer de huidige waarde of stand.
 4. **Markten.** Staat dezelfde vraag op Polymarket, Manifold of Kalshi, noteer dan die kans.
 5. Stop na ongeveer acht zoekopdrachten. Meer zoeken kost limiet en levert zelden iets op.
+
+## Nieuws zoeken met `metac news`
+- Geeft kop, url, datum en bron als JSON. Welke leverancier erachter zit (nu GDELT, gratis) maakt voor deze werkwijze niet uit.
+- Een kop is geen bron. Open een artikel met WebFetch voordat je het in het dossier noemt; neem alleen op wat je echt gelezen hebt.
+- Zet woordgroepen tussen dubbele aanhalingstekens: `metac news '"Bank of England" rate'`. Alternatieven tussen haakjes: `'(Starmer OR Labour) election'`. Woorden van minder dan drie letters weigert GDELT.
+- Elk `metac news`-commando telt mee voor de acht zoekopdrachten. Geeft GDELT een rate limit, wacht dan even of ga verder met WebSearch.
 
 ## Dossierformat
 ```

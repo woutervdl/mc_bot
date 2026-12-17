@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import budget, forecast, validation
+from . import budget, forecast, news, validation
 from .client import MetaculusClient, MetaculusError
 
 
@@ -53,6 +53,13 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_news(args: argparse.Namespace) -> int:
+    source = news.get_source(args.source)
+    articles = source.search(args.query, days=args.days, limit=args.limit)
+    _print({"source": source.name, "query": args.query, "articles": [a.to_dict() for a in articles]})
+    return 0
+
+
 def cmd_whoami(_: argparse.Namespace) -> int:
     _print(MetaculusClient().me())
     return 0
@@ -73,6 +80,13 @@ def build_parser() -> argparse.ArgumentParser:
     show = sub.add_parser("show", help="Eén vraag tonen")
     show.add_argument("id", type=int, help="Post-id, het getal in metaculus.com/questions/<id>/")
     show.set_defaults(func=cmd_show)
+
+    news_ = sub.add_parser("news", help="Recent nieuws zoeken (bron uit MC_NEWS_SOURCE, standaard gdelt)")
+    news_.add_argument("query", help='Zoekopdracht, bijvoorbeeld \'"Federal Reserve" rate\'')
+    news_.add_argument("--days", type=int, default=30, help="Hoeveel dagen terug (1-90, standaard 30)")
+    news_.add_argument("--limit", type=int, default=10, help="Hoeveel artikelen (1-50, standaard 10)")
+    news_.add_argument("--source", help=f"Bron, overschrijft MC_NEWS_SOURCE ({', '.join(sorted(news.SOURCES))})")
+    news_.set_defaults(func=cmd_news)
 
     submit = sub.add_parser("submit", help="Voorspelling met opmerking indienen")
     submit.add_argument("id", type=int, help="Post-id")
@@ -114,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(_join_negative_values(list(argv)))
     try:
         return args.func(args)
-    except (validation.ValidationError, MetaculusError, OSError, ValueError) as exc:
+    except (validation.ValidationError, MetaculusError, news.NewsError, OSError, ValueError) as exc:
         print(f"Fout: {exc}", file=sys.stderr)
         return 1
 
