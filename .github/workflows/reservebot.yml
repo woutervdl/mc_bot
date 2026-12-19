@@ -1,0 +1,69 @@
+name: Reservebot
+
+# Toernooivragen staan maar ongeveer drie uur open. De reservebot kijkt elke twee uur
+# of er open vragen zonder voorspelling zijn en vult die in.
+#
+# Aanzetten (alles in Settings > Secrets and variables > Actions):
+#   secret   METACULUS_TOKEN      token van het bot-account (zonder "Token " ervoor)
+#   secret   ANTHROPIC_API_KEY    zonder deze sleutel doet de bot alleen een droge run
+#   variable MC_TOURNAMENTS       bijvoorbeeld "minibench" (standaard: alleen het oefentoernooi)
+#   variable MC_RESERVE_MODEL     optioneel, standaard claude-opus-5-5
+#   variable RESERVEBOT_ENABLED   "true" om het schema aan te zetten; anders alleen met de hand
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Alleen droog draaien (geen model, niets indienen)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reservebot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event_name == 'workflow_dispatch' || vars.RESERVEBOT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Controleer het Metaculus-token
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+        run: |
+          if [ -z "$METACULUS_TOKEN" ]; then
+            echo "::error::Secret METACULUS_TOKEN ontbreekt; de reservebot kan Metaculus niet bereiken."
+            exit 1
+          fi
+
+      - run: docker build -f reservebot/Dockerfile -t mc_bot-reserve .
+
+      - name: Draai de reservebot
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MC_TOURNAMENTS: ${{ vars.MC_TOURNAMENTS || 'bot-testing-area' }}
+          MC_RESERVE_MODEL: ${{ vars.MC_RESERVE_MODEL || 'claude-opus-5-5' }}
+          DRY_FLAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+        run: |
+          mkdir -p out && chmod 777 out
+          docker run --rm \
+            -e METACULUS_TOKEN -e ANTHROPIC_API_KEY -e MC_TOURNAMENTS -e MC_RESERVE_MODEL \
+            -v "$PWD/out:/out" mc_bot-reserve $DRY_FLAG
+
+      - name: Bewaar het logboek van deze run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reservebot-${{ github.run_id }}
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 90

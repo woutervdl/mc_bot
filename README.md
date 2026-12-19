@@ -12,7 +12,7 @@ Eén algemene agent (Claude Code) met skills; Python-code praat met Metaculus.
 | `.claude/agents/schatter.md` | Subagent voor één onafhankelijke schatting |
 | `.claude/hooks/guard.py` | Harde regels: geen directe API-aanroepen, geen tokens tonen, geen inzending zonder opmerking |
 | `src/metac/` | Python: API-client, validatie, CDF-opbouw, budget, CLI en MCP-server |
-| `reservebot/` | Docker-reservebot (fase 4) |
+| `reservebot/` | Docker-image en uitleg van de reservebot (`metac-reserve`, draait via GitHub Actions) |
 | `notes/` | Logboek en weekrapporten, voor Obsidian |
 
 ## Lokaal draaien
