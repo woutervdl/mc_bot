@@ -11,9 +11,9 @@ Drie schatters met hetzelfde dossier en hetzelfde model komen bijna op dezelfde 
 | --- | --- |
 | `buitenkant` | vraaganalyse + alleen de sectie **Buitenkant** van het dossier |
 | `binnenkant` | vraaganalyse + volledig dossier |
-| `tegenspraak` | vraaganalyse + volledig dossier |
+| `tegenspraak` | vraaganalyse + volledig dossier **zonder de regel Marktprijzen** |
 
-1. Start drie `schatter`-subagents tegelijk. Begin elke prompt met `ROL: <rol>` en geef precies de invoer uit de tabel. De buitenkant krijgt dus geen nieuws, geen marktprijzen en geen huidige stand.
+1. Start drie `schatter`-subagents tegelijk. Begin elke prompt met `ROL: <rol>` en geef precies de invoer uit de tabel. De buitenkant krijgt dus geen nieuws, geen marktprijzen en geen huidige stand. Haal voor de tegenspraak de regel `Marktprijzen:` uit het dossier: bij 46223 nam die de marktprijs over en kwam op precies hetzelfde getal als de binnenkant.
 2. Geef ze **niet** elkaars antwoord en geen eigen voorkeur mee.
 3. Verzamel de drie antwoorden. Noteer per rol de voorspelling; die gaan apart het logboek in (skill indienen).
 4. Is een antwoord onbruikbaar (geen getal, verkeerd formaat), start dan één vervangende schatter met dezelfde rol. Lukt dat ook niet, ga verder met twee en noteer welke rol ontbreekt.
