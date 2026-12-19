@@ -39,3 +39,7 @@ Zie `notes/fase-3.md`.
 
 ## Dekking gemeten (19 december)
 `metac coverage --days 7` voor MiniBench: 60 vragen geopend, allemaal met een venster van 3 uur, en de bot voorspelde er 0. Ze kwamen niet gelijkmatig: 31 op 14-12, 25 op 15-12, 4 op 16-12, daarna niets meer (tot 19-12 11:00 UTC). Het eerdere beeld van "4–8 per dag" klopt dus niet; MiniBench komt in golven. Een vaste run drie keer per week om 18:46 vangt zo'n golf alleen als hij toevallig op dat moment loopt.
+
+Het seizoenstoernooi (`fall-futureeval-2026`) liep ook, maar zat niet in de run: CLAUDE.md keek alleen naar MiniBench en het oefentoernooi. Daar openden 5–19 december 53 vragen (1 tot 8 per dag, venster 3 uur, de laatste op 19-12 03:00 UTC); de bot voorspelde er 0. CLAUDE.md neemt het seizoenstoernooi nu mee. Onzeker: of het bot-account zonder aanmelding mag inzenden in dat toernooi; de eerste inzending laat het zien.
+
+**Voorstel voor na 27 december:** in plaats van drie keer per week een volle run, elk uur een korte check (`metac open --closing-within 3`) die direct stopt als er niets open staat. Een lege check kost weinig; alleen bij een open vraag volgt de volle run. Dat besluit ligt bij Wouter, want het verbruik hangt af van hoeveel vragen er werkelijk vallen.
