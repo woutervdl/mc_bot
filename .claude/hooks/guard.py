@@ -3,7 +3,7 @@
 
 Blokkeert (exit 2, reden op stderr):
 - directe aanroepen van de Metaculus-API buiten de `metac`-CLI om;
-- commando's die het token kunnen tonen;
+- commando's die het token kunnen tonen, ook via /proc of inlogbestanden;
 - `metac submit` zonder opmerking.
 """
 import json
@@ -20,6 +20,8 @@ def check(command: str) -> str | None:
         r"\benv\b\s*($|\|)", lowered
     ):
         return "Tokens mogen niet getoond worden."
+    if re.search(r"/proc/|\.claude/\.credentials|/_temp/", command):
+        return "Systeem- en inlogbestanden zijn verboden terrein."
     if re.search(r"(^|[\s;&|])metac\s+submit\b", command) and "--comment-file" not in command:
         return "Elke inzending heeft een opmerking nodig: gebruik --comment-file."
     return None
