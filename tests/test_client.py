@@ -436,3 +436,23 @@ def test_closing_within_filters_on_hours():
         {"post_id": 3, "scheduled_close_time": None},
     ]
     assert [i["post_id"] for i in closing_within(items, 3, now=now)] == [1]
+
+
+# ---------- vraagtekst ----------
+
+
+def test_clean_text_strips_markup_noise():
+    from metac.client import clean_text
+
+    raw = "[<u>Forbes</u>](https://x.org) said \\$2.6 billion&nbsp;in&#x20;\n\n\n\nfour   \nlines"
+    assert clean_text(raw) == "[Forbes](https://x.org) said $2.6 billion in\n\nfour\nlines"
+    assert clean_text(None) is None
+
+
+def test_question_detail_flags_hidden_fields():
+    from metac.client import question_detail
+
+    post = make_post(5, 6, description=None, resolution_criteria=None, fine_print=None)
+    detail = question_detail(post)
+    assert detail["hidden_fields"] == ["description", "resolution_criteria"]
+    assert "hidden_fields" not in question_detail(make_post(5, 6))

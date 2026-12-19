@@ -18,8 +18,10 @@ echt toernooi belandt.
 
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -413,6 +415,32 @@ class MetaculusClient:
 # ---------- vertalen van API-JSON ----------
 
 
+TEXT_FIELDS = ("description", "resolution_criteria", "fine_print")
+_TAG = re.compile(r"</?(?:u|b|i|em|strong|span|div|p|br|sup|sub)\b[^>]*>", re.IGNORECASE)
+
+
+def clean_text(text: str | None) -> str | None:
+    """Vraagtekst zonder opmaakruis: HTML-entiteiten, opmaaktags, `\\$` en lege regels.
+
+    Scheelt tokens in elke stap die de vraag leest. Links en tabellen blijven staan."""
+    if text is None:
+        return None
+    text = html.unescape(_TAG.sub("", text)).replace("\u00a0", " ")
+    text = text.replace("\\$", "$")
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _text_fields(src: dict) -> dict:
+    """De drie tekstvelden, opgeschoond, plus welke ervan Metaculus verbergt (null geeft)."""
+    out = {name: clean_text(src.get(name)) for name in TEXT_FIELDS}
+    hidden = [name for name in ("description", "resolution_criteria") if out[name] is None]
+    if hidden:
+        out["hidden_fields"] = hidden
+    return out
+
+
 def _parse_time(text: str | None) -> datetime | None:
     if not text:
         return None
@@ -525,9 +553,7 @@ def group_detail(post: dict) -> dict | None:
         )
     return {
         **base,
-        "description": g.get("description"),
-        "resolution_criteria": g.get("resolution_criteria"),
-        "fine_print": g.get("fine_print"),
+        **_text_fields(g),
         "group_variable": g.get("group_variable"),
         "tournaments": sorted(post_projects(post)),
         "subquestions": subs,
@@ -562,9 +588,7 @@ def question_detail(post: dict) -> dict | None:
     detail = {
         **base,
         "status": q.get("status"),
-        "description": q.get("description"),
-        "resolution_criteria": q.get("resolution_criteria"),
-        "fine_print": q.get("fine_print"),
+        **_text_fields(q),
         "unit": q.get("unit"),
         "open_time": q.get("open_time"),
         "scheduled_resolve_time": q.get("scheduled_resolve_time"),

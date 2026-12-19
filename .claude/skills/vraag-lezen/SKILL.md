@@ -5,7 +5,7 @@ description: Lees een Metaculus-vraag grondig voordat je onderzoek doet. Gebruik
 
 # Vraag lezen
 
-1. Haal de vraag op met `metac show <id>`.
+1. Haal de vraag op met `metac show <id>`. Staat er `hidden_fields` in de uitvoer, dan verbergt Metaculus de vraagtekst of de resolutiecriteria (dat gebeurt bij uitgekomen vragen). Sla de vraag dan over: zonder criteria kun je niet voorspellen.
 2. Schrijf in maximaal tien regels op:
    - **Type:** binair, numeriek, discreet, datum, meerkeuze of groep. Bij een groep: het type van de deelvragen en de labels van de open deelvragen.
    - **Wat telt als JA** (of welke waarde telt), letterlijk volgens de resolutiecriteria.
