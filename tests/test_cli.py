@@ -78,3 +78,35 @@ def test_submit_group_file_excludes_other_forecasts(tmp_path):
     g.write_text(json.dumps({"2027": {"binary": 0.2}}))
     rc = main(["submit", "1", "--group-file", str(g), "--binary", "0.3", "--comment-file", _comment(tmp_path), "--dry-run"])
     assert rc == 1
+
+
+def test_coverage_uses_days_and_tournament(monkeypatch, capsys):
+    from metac import cli
+
+    seen = {}
+
+    class FakeClient:
+        def coverage(self, tournament, since):
+            seen.update(tournament=tournament, since=since)
+            return {"opened": 0}
+
+    monkeypatch.setattr(cli, "MetaculusClient", FakeClient)
+    assert main(["coverage", "--tournament", "minibench", "--since", "2026-12-01"]) == 0
+    assert seen == {"tournament": "minibench", "since": "2026-12-01"}
+    assert main(["coverage", "--days", "3"]) == 0
+    assert seen["tournament"] == "minibench" and len(seen["since"]) == 10
+
+
+def test_open_closing_within_filters(monkeypatch, capsys):
+    from metac import cli
+
+    class FakeClient:
+        def open_questions(self, include_forecasted=False):
+            return [
+                {"post_id": 1, "scheduled_close_time": "2000-01-01T00:00:00Z"},
+                {"post_id": 2, "scheduled_close_time": "2999-01-01T00:00:00Z"},
+            ]
+
+    monkeypatch.setattr(cli, "MetaculusClient", FakeClient)
+    assert main(["open", "--closing-within", "6"]) == 0
+    assert [q["post_id"] for q in json.loads(capsys.readouterr().out)] == [1]

@@ -36,3 +36,6 @@ Zie `notes/fase-3.md`.
 - **Verbruik schatters (gemeten):** 7.950–9.600 tokens per schatter-subagent (Sonnet), dus ~26.000 per vraag voor drie rollen. Een run van vier vragen kost zo ~105.000 Sonnet-tokens aan schatters. Het onderzoek en de kalibratie in de hoofdsessie (Opus) zijn groter, maar die kan ik van binnenuit niet meten.
 - **Rate limit:** de opmerking op 43322 kreeg een Cloudflare-429 (fout 1015) vlak na de voorspelling. De client wachtte maar 2 en 4 s. Nu wacht hij bij een 429 30 s en daarna 60 s (of de `retry_after` uit het antwoord, maximaal 120 s).
 - **Rollen:** bij 43322 lag de buitenkant (mediaan 3.75%) ver onder de andere twee (4.33% en 4.45%), omdat hij de marktrentes van ~4.8–5% niet kende. Dat is de bedoelde onafhankelijkheid, maar ook een zwakte: bij langzaam bewegende reeksen mist de buitenkant de huidige stand. Bij 47236 gaven alle drie 4%: het basiscijfer domineert en er was weinig nieuws.
+
+## Dekking gemeten (19 december)
+`metac coverage --days 7` voor MiniBench: 60 vragen geopend, allemaal met een venster van 3 uur, en de bot voorspelde er 0. Ze kwamen niet gelijkmatig: 31 op 14-12, 25 op 15-12, 4 op 16-12, daarna niets meer (tot 19-12 11:00 UTC). Het eerdere beeld van "4–8 per dag" klopt dus niet; MiniBench komt in golven. Een vaste run drie keer per week om 18:46 vangt zo'n golf alleen als hij toevallig op dat moment loopt.

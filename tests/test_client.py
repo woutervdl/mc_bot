@@ -384,3 +384,55 @@ def test_5xx_keeps_short_backoff(fake):
     fake.add("GET", "/users/me/", {"id": 1, "username": "bot"})
     MetaculusClient(transport=fake, retry_wait=2.0, sleep=waits.append).me()
     assert waits == [2.0]
+
+
+# ---------- dekking ----------
+
+
+def _timed(post_id, opened, closes):
+    post = make_post(post_id, post_id + 100)
+    post["open_time"] = opened
+    post["scheduled_close_time"] = closes
+    return post
+
+
+def test_coverage_counts_opened_and_forecast_per_day(fake):
+    posts = [
+        _timed(3, "2026-12-16T20:00:00Z", "2026-12-16T23:00:00Z"),
+        _timed(2, "2026-12-15T10:00:00Z", "2026-12-15T13:00:00Z"),
+        _timed(1, "2026-12-15T08:00:00Z", "2026-12-15T11:00:00Z"),
+        _timed(0, "2026-12-10T08:00:00Z", "2026-12-10T11:00:00Z"),  # te oud: stopt het bladeren
+    ]
+    fake.add("GET", "/posts/", {"results": posts, "next": None})
+    fake.add("GET", "/posts/", {"results": [posts[1], posts[3]], "next": None})
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
+    out = client(fake).coverage("minibench", "2026-12-14")
+    assert (out["opened"], out["forecast"], out["missed"]) == (3, 1, 2)
+    assert out["coverage"] == pytest.approx(0.333, abs=1e-3)
+    assert out["per_day"] == {"2026-12-15": {"opened": 2, "forecast": 1}, "2026-12-16": {"opened": 1, "forecast": 0}}
+    assert out["median_window_hours"] == 3.0
+    assert out["last_opened"] == "2026-12-16T20:00:00Z"
+    queries = [c["query"] for c in fake.calls if c["path"] == "/posts/"]
+    assert "order_by=-open_time" in queries[0] and "statuses=closed" in queries[0]
+    assert "forecaster_id=7" in queries[1]
+
+
+def test_coverage_without_questions(fake):
+    fake.add("GET", "/posts/", {"results": [], "next": None})
+    fake.add("GET", "/users/me/", {"id": 7})
+    out = client(fake).coverage("minibench", "2026-12-14")
+    assert out["opened"] == 0 and out["coverage"] is None and out["median_window_hours"] is None
+
+
+def test_closing_within_filters_on_hours():
+    from datetime import datetime, timezone
+
+    from metac.client import closing_within
+
+    now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+    items = [
+        {"post_id": 1, "scheduled_close_time": "2026-12-19T14:00:00Z"},
+        {"post_id": 2, "scheduled_close_time": "2026-12-25T00:00:00Z"},
+        {"post_id": 3, "scheduled_close_time": None},
+    ]
+    assert [i["post_id"] for i in closing_within(items, 3, now=now)] == [1]
