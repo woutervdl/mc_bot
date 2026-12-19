@@ -24,6 +24,9 @@ Zie `notes/fase-3.md`.
 
 ## Open
 
-- Besluit over de dekking: reservebot met API-sleutel, hoofdbot vaker, of lage dekking accepteren.
+- Besluit (19 december): lage dekking accepteren. Geen API-kosten; de hoofdbot draait vanaf 28 december
+  drie keer per week. Na de eerste runs bekijken we het echte verbruik; daarna kan Wouter kiezen voor
+  vaker draaien (bijvoorbeeld dagelijks). De reservebot blijft klaarstaan zonder sleutel, voor als er
+  ooit gratis tegoed van Metaculus komt.
 - Secrets in GitHub (`METACULUS_TOKEN`, eventueel `ANTHROPIC_API_KEY`) moet Wouter zelf zetten.
 - Het logboek van de reservebot staat per run als artifact in Actions, niet in de repo.
