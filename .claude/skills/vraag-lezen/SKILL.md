@@ -7,7 +7,7 @@ description: Lees een Metaculus-vraag grondig voordat je onderzoek doet. Gebruik
 
 1. Haal de vraag op met `metac show <id>`.
 2. Schrijf in maximaal tien regels op:
-   - **Type:** binair, numeriek, discreet of meerkeuze.
+   - **Type:** binair, numeriek, discreet, datum, meerkeuze of groep. Bij een groep: het type van de deelvragen en de labels van de open deelvragen.
    - **Wat telt als JA** (of welke waarde telt), letterlijk volgens de resolutiecriteria.
    - **Resolutiebron:** welke instantie of pagina beslist.
    - **Deadline:** wanneer de vraag sluit en wanneer hij uitkomt.

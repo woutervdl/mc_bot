@@ -16,5 +16,6 @@ description: Combineer de schattingen van de drie schatters tot één eindvoorsp
    - Twijfel over de resolutie (zie vraaganalyse en `metac comments`)? Weeg beide lezingen mee.
    - Zou ik 10 tegen 1 durven wedden op deze kans? Zo niet, wees minder extreem.
 4. **Pas hooguit één keer aan,** en schrijf in één zin waarom.
+5. **Groepsvraag:** combineer per deelvraag, en controleer daarna of de deelvragen samen kloppen (zie vraagtypes.md).
 
 De CLI begrenst binaire kansen op 2% tot 98%. Mik zelf niet op die randen tenzij het echt vaststaat.

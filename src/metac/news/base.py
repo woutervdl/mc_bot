@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import date, timedelta
 from typing import Callable, Protocol, runtime_checkable
 
 # (url, headers) -> (status, body). Zelfde idee als in de Metaculus-client:
@@ -34,8 +35,12 @@ class Article:
 class NewsSource(Protocol):
     name: str
 
-    def search(self, query: str, days: int = 30, limit: int = 10) -> list[Article]:
-        """Recente artikelen over `query`, nieuwste eerst, hooguit `limit` stuks."""
+    def search(self, query: str, days: int = 30, limit: int = 10, before: str | None = None) -> list[Article]:
+        """Artikelen over `query`, nieuwste eerst, hooguit `limit` stuks.
+
+        Zonder `before`: de laatste `days` dagen. Met `before` (JJJJ-MM-DD): de
+        `days` dagen vóór die datum, voor backtests waarin de bot niet mag weten
+        wat er daarna gebeurde."""
         ...
 
 
@@ -49,3 +54,26 @@ def check_args(query: str, days: int, limit: int) -> tuple[str, int, int]:
     if not 1 <= limit <= MAX_LIMIT:
         raise NewsError(f"limit moet tussen 1 en {MAX_LIMIT} liggen.")
     return query, days, limit
+
+
+def parse_before(before: str | None) -> date | None:
+    if before is None:
+        return None
+    try:
+        return date.fromisoformat(before.strip()[:10])
+    except ValueError:
+        raise NewsError(f"before moet een datum zijn (JJJJ-MM-DD), niet '{before}'.") from None
+
+
+def window(days: int, before: date) -> tuple[date, date]:
+    """(eerste dag, dag na de laatste) van een venster van `days` dagen vóór `before`."""
+    return before - timedelta(days=days), before
+
+
+def drop_after(articles: list[Article], before: date | None) -> list[Article]:
+    """Vangnet: gooi artikelen weg die op of na `before` verschenen. Een artikel
+    zonder datum gaat ook weg, want dan weten we niet of het lekt."""
+    if before is None:
+        return articles
+    cutoff = before.isoformat()
+    return [a for a in articles if a.published and a.published[:10] < cutoff]

@@ -27,7 +27,7 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
 from . import http
-from .base import Article, NewsError, Transport, check_args
+from .base import Article, NewsError, Transport, check_args, drop_after, parse_before, window
 
 API_URL = "https://news.google.com/rss/search"
 RETRY_WAITS = (2.0, 5.0)
@@ -78,18 +78,24 @@ class GoogleNewsSource:
         self._retry_waits = tuple(retry_waits)
         self._sleep = sleep
 
-    def _url(self, query: str, days: int) -> str:
+    def _url(self, query: str, days: int, before=None) -> str:
+        if before is None:
+            q = f"{query} when:{days}d"
+        else:
+            start, end = window(days, before)
+            q = f"{query} after:{start.isoformat()} before:{end.isoformat()}"
         params = {
-            "q": f"{query} when:{days}d",
+            "q": q,
             "hl": self.language,
             "gl": self.country,
             "ceid": f"{self.country}:{self.language.split('-')[0]}",
         }
         return f"{API_URL}?{urllib.parse.urlencode(params)}"
 
-    def search(self, query: str, days: int = 30, limit: int = 10) -> list[Article]:
+    def search(self, query: str, days: int = 30, limit: int = 10, before: str | None = None) -> list[Article]:
         query, days, limit = check_args(query, days, limit)
-        url = self._url(query, days)
+        cutoff = parse_before(before)
+        url = self._url(query, days, cutoff)
         headers = {"User-Agent": http.USER_AGENT, "Accept": "application/rss+xml"}
 
         status, text, tries = http.get_with_retries(
@@ -128,4 +134,4 @@ class GoogleNewsSource:
             )
         # ISO-tijden in UTC sorteren als tekst goed; onbekende datums achteraan.
         articles.sort(key=lambda a: a.published or "", reverse=True)
-        return articles[:limit]
+        return drop_after(articles, cutoff)[:limit]

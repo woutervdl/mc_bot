@@ -61,6 +61,20 @@ JSONL-logboek (de andere drie hebben alleen medianen per schatter).
 
 ## Nog open
 
-- Automatische runs (geplande taak): wacht op akkoord van Wouter over het verbruik.
-- Groepsvragen: worden nog overgeslagen.
+- Automatische runs: geplande taak "Metaculus-run", ma/wo/vr 18:46 (Amsterdam), elke run een nieuwe sessie
+  die zijn logboek naar de branch `claude/bot-runs` pusht. Staat uit tot 27 december 2026 (Wouter heeft de
+  week ervoor zijn volledige limiet nodig); eerste run maandag 28 december.
+- Groepsvragen: naar voren gehaald en gebouwd op 17 december (`metac open`/`show` tonen ze, `metac submit
+  --group-file` dient alle open deelvragen in één keer in, logboek per deelvraag met `sub`). Nog niet live
+  ingediend; de eerste komt in een gewone run.
+
+## Backtest: gebouwd, maar geblokkeerd
+
+`metac news --before`, `metac backtest` en de skill backtesten staan klaar. Maar bij uitgekomen vragen geeft
+Metaculus dit bot-account alleen titel en type: geen beschrijving, resolutiecriteria, opties of uitkomst (getest
+op het herfst- en zomertoernooi en op een vraag buiten toernooien). Voor een echte backtest is ruimere
+API-toegang nodig (api-requests@metaculus.com).
+
+Mogelijk geldt dit ook voor onze eigen uitgekomen vragen. Dan kan `metac score` de rollen niet scoren en blijft
+alleen de officiële score uit `metac results` over. Dat blijkt rond 31 december (vraag 43323).
 - Verbruik per run meten: vóór en na de eerste automatische run de gebruikspagina bekijken.

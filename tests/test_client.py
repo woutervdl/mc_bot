@@ -106,7 +106,7 @@ def test_question_detail_numeric(fake):
     assert "bot-testing-area" in d["tournaments"]
 
 
-def test_question_rejects_group(fake):
+def test_question_rejects_empty_group(fake):
     fake.add("GET", "/posts/103/", {"id": 103, "group_of_questions": {}, "projects": {}})
     with pytest.raises(MetaculusError):
         client(fake).question(103)
@@ -273,3 +273,83 @@ def test_staff_comments_asks_only_staff_and_drops_deleted(fake):
     assert rows == [{"date": "2026-12-01", "author": "mod", "text": "Miller counts."}]
     q = fake.calls[0]["query"]
     assert "author_is_staff=true" in q and "post=43321" in q
+
+
+def test_backtest_questions_hide_outcome_and_respect_cutoff(fake):
+    new = make_post(201, 301, status="resolved", resolution="yes", open_time="2026-10-05T12:00:00Z",
+                    actual_close_time="2026-10-20T00:00:00Z")
+    old = make_post(202, 302, status="resolved", resolution="no", open_time="2026-03-01T00:00:00Z")
+    group = {"id": 203, "group_of_questions": {"questions": []}, "projects": {}}
+    fake.add("GET", "/posts/", {"results": [new, old, group]})
+    rows = client(fake).backtest_questions("fall-futureeval-2026", after="2026-07-01")
+    assert rows == [{"post_id": 201, "title": "Test question 201?", "type": "binary",
+                     "as_of": "2026-10-05", "closed": "2026-10-20"}]
+    assert "statuses=resolved" in fake.calls[0]["query"]
+
+
+# ---------- groepsvragen ----------
+
+
+def make_group(post_id=301, subs=(("2027", "open"), ("2028", "open"), ("2026", "resolved")), qtype="binary"):
+    questions = [
+        {"id": 400 + i, "label": label, "type": qtype, "status": status, "title": f"Q {label}",
+         "scheduled_close_time": f"{label}-12-31T00:00:00Z", "my_forecasts": {"latest": None},
+         **(NUMERIC_FIELDS if qtype == "numeric" else {})}
+        for i, (label, status) in enumerate(subs)
+    ]
+    return {
+        "id": post_id,
+        "title": "Group question?",
+        "projects": {"tournament": [{"id": 32506, "slug": "bot-testing-area"}]},
+        "group_of_questions": {"description": "D", "resolution_criteria": "R", "fine_print": "", "questions": questions},
+    }
+
+
+def test_open_and_show_include_groups(fake):
+    fake.add("GET", "/users/me/", {"id": 7, "username": "bot"})
+    fake.add("GET", "/posts/", {"results": [make_group()], "next": None})
+    rows = client(fake).open_questions()
+    assert rows[0]["type"] == "group" and rows[0]["subquestions"] == 2
+    fake.add("GET", "/posts/301/", make_group())
+    d = client(fake).question(301)
+    assert [s["label"] for s in d["subquestions"]] == ["2027", "2028", "2026"]
+    assert d["resolution_criteria"] == "R"
+
+
+def test_group_submit_sends_one_body_per_open_subquestion(fake):
+    fake.add("GET", "/posts/301/", make_group())
+    fake.add("POST", "/questions/forecast/", {})
+    fake.add("POST", "/comments/create/", {})
+    payload = forecast.build_group_payload({"2027": {"binary": 0.3}, "2028": {"binary": 0.99}})
+    client(fake).submit(301, payload, COMMENT)
+    bodies = fake.posted("/questions/forecast/")[0]["json"]
+    assert {b["question"]: b["probability_yes"] for b in bodies} == {400: 0.3, 401: 0.98}
+    assert len(fake.posted("/comments/create/")) == 1
+
+
+def test_group_submit_requires_every_open_subquestion_and_nothing_else(fake):
+    fake.add("GET", "/posts/301/", make_group())
+    with pytest.raises(ValidationError):
+        client(fake).submit(301, forecast.build_group_payload({"2027": {"binary": 0.3}}), COMMENT)
+    with pytest.raises(ValidationError):
+        client(fake).submit(
+            301, forecast.build_group_payload({"2027": {"binary": 0.3}, "2028": {"binary": 0.3}, "2026": {"binary": 0.3}}), COMMENT
+        )
+    with pytest.raises(ValidationError):
+        client(fake).submit(301, forecast.build_payload(binary=0.3), COMMENT)
+    assert fake.posted("/questions/forecast/") == []
+
+
+def test_group_numeric_subquestions_get_cdfs(fake):
+    fake.add("GET", "/posts/302/", make_group(302, subs=(("A", "open"),), qtype="numeric"))
+    payload = forecast.build_group_payload({"A": {"percentiles": [10, 20, 30, 40, 50]}})
+    out = client(fake).submit(302, payload, COMMENT, dry_run=True)
+    assert out["subquestions"] == 1 and "201 punten" in out["forecast"][0]["continuous_cdf"]
+
+
+def test_resolution_of_subquestion(fake):
+    g = make_group()
+    g["group_of_questions"]["questions"][2]["resolution"] = "yes"
+    fake.add("GET", "/posts/301/", g)
+    info = client(fake).resolution(301, sub="2026")
+    assert info["status"] == "resolved" and info["resolution"] == "yes"

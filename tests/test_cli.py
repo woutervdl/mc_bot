@@ -62,3 +62,19 @@ def test_submit_accepts_dates_as_percentiles(tmp_path, capsys):
 def test_submit_rejects_bad_date(tmp_path):
     rc = main(["submit", "1", "--percentiles", "2027-13-01,2,3,4,5", "--comment-file", _comment(tmp_path), "--dry-run"])
     assert rc != 0
+
+
+def test_submit_group_file_dry_run(tmp_path, capsys):
+    g = tmp_path / "g.json"
+    g.write_text(json.dumps({"2027": {"binary": 0.2}, "2028": {"percentiles": ["2027-01-01", "2027-03-01", "2027-06-01", "2027-09-01", "2028-01-01"]}}))
+    rc = main(["submit", "1", "--group-file", str(g), "--comment-file", _comment(tmp_path), "--dry-run"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["payload"]["type"] == "group" and out["payload"]["forecasts"]["2027"]["probability"] == 0.2
+
+
+def test_submit_group_file_excludes_other_forecasts(tmp_path):
+    g = tmp_path / "g.json"
+    g.write_text(json.dumps({"2027": {"binary": 0.2}}))
+    rc = main(["submit", "1", "--group-file", str(g), "--binary", "0.3", "--comment-file", _comment(tmp_path), "--dry-run"])
+    assert rc == 1

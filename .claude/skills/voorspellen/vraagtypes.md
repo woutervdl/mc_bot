@@ -13,3 +13,11 @@ Laat de schatter datums geven als JJJJ-MM-DD, plus de kans dat het vóór de bov
 
 ## Meerkeuze
 Geef elke optie minstens 1%. Een optie op 0% die toch uitkomt, kost veel punten.
+
+## Groepsvraag
+Eén post met meerdere deelvragen van hetzelfde type, elk met een eigen `label` (bijvoorbeeld jaren of drempels).
+`metac show` geeft per deelvraag het label, de status en bij continue deelvragen de schaal.
+- Voorspel alleen de **open** deelvragen, en allemaal: een ontbrekende deelvraag kost punten en de CLI weigert hem.
+- Vraag de schatter om één regel per deelvraag: `VOORSPELLING <label>: <waarde>`.
+- Let op samenhang: bij oplopende drempels of periodes ("vóór 2027", "vóór 2028") moeten kansen oplopen;
+  bij cumulatieve tijdvakken kan een latere periode niet minder waarschijnlijk zijn dan een eerdere als die erin zit.

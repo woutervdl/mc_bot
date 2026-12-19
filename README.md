@@ -47,7 +47,8 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac budget` | Hoeveel vragen deze run mag verwerken |
 | `metac open [--all]` | Open vragen in `MC_TOURNAMENTS` die nog geen voorspelling hebben |
 | `metac show <id>` | Volledige vraag, inclusief bereik en opties |
-| `metac news "<zoekopdracht>" [--days 30] [--limit 10]` | Recent nieuws uit de ingestelde nieuwsbron |
+| `metac news "<zoekopdracht>" [--days 30] [--limit 10] [--before JJJJ-MM-DD]` | Recent nieuws uit de ingestelde nieuwsbron; met `--before` alleen nieuws van vóór die datum |
+| `metac backtest [--tournament ...] [--limit 10]` | Uitgekomen vragen zonder uitkomst, om achteraf te voorspellen (skill backtesten) |
 | `metac results [--since JJJJ-MM-DD] [--limit 20]` | Uitgekomen vragen met eigen voorspelling, uitkomst en score |
 | `metac comments <id>` | Opmerkingen van Metaculus-medewerkers (verduidelijkingen over de resolutie) |
 | `metac log --file r.json` | Alle schattingen van één voorspelling in `notes/logboek/voorspellingen.jsonl` |
@@ -55,6 +56,9 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac submit <id> ... --dry-run` | Alleen lokaal valideren |
 | `metac submit <id> ... --preview` | Vraag ophalen en inzending opbouwen, niets versturen |
 | `metac submit <id> ...` | Voorspelling plus privé-opmerking indienen |
+
+Groepsvragen (meerdere deelvragen in één post) gaan met `--group-file`: JSON met per open deelvraag
+`{"binary": p}`, `{"percentiles": [...]}` of `{"options": {...}}`, met het label uit `metac show`.
 
 Voorspellingen: `--binary 0.37`, `--percentiles P5,P25,P50,P75,P95` (numeriek,
 discreet en datum, bij datumvragen als JJJJ-MM-DD; de client bouwt daar zelf de CDF van) of

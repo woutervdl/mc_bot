@@ -249,3 +249,37 @@ def test_google_rejects_entity_expansion():
 def test_google_bad_xml():
     with pytest.raises(NewsError, match="geen geldige feed"):
         gn(FakeGdelt((200, b"<html>oops"))).search("q")
+
+
+# ---------- backtests: nieuws tot een peildatum ----------
+
+
+def test_google_before_uses_date_window_and_drops_later_articles():
+    fake = FakeGdelt(
+        (
+            200,
+            rss(
+                ("Before - Reuters", "https://news.google.com/a", "Wed, 30 Sep 2026 07:00:00 GMT", "Reuters", "https://www.reuters.com"),
+                ("Leak - Reuters", "https://news.google.com/b", "Thu, 01 Oct 2026 07:00:00 GMT", "Reuters", "https://www.reuters.com"),
+            ),
+        )
+    )
+    arts = gn(fake).search("Fed", days=14, before="2026-10-01")
+    assert [a.title for a in arts] == ["Before"]
+    q = fake.params()["q"]
+    assert "after:2026-09-17" in q and "before:2026-10-01" in q and "when:" not in q
+
+
+def test_gdelt_before_uses_start_and_end():
+    fake = FakeGdelt((200, {"articles": [gdelt_item("Old", seendate="20260920T080000Z"),
+                                         gdelt_item("New", seendate="20261002T080000Z")]}))
+    arts = source(fake).search("Fed", days=10, before="2026-10-01")
+    assert [a.title for a in arts] == ["Old"]
+    p = fake.params()
+    assert p["startdatetime"] == "20260921000000" and p["enddatetime"] == "20261001000000"
+    assert "timespan" not in p
+
+
+def test_before_must_be_a_date():
+    with pytest.raises(NewsError):
+        source(FakeGdelt((200, {}))).search("Fed", before="gisteren")
