@@ -23,9 +23,10 @@ on:
         type: boolean
         default: false
 
+# Minimaal: de check leest alleen; alleen de run-job mag schrijven (het logboek naar main).
+# Geen id-token: de action krijgt GITHUB_TOKEN en hoeft niet via OIDC in te loggen.
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: bot-run
@@ -69,6 +70,8 @@ jobs:
     needs: check
     if: needs.check.outputs.start == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
