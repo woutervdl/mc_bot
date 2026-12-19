@@ -1,0 +1,121 @@
+name: Bot-run
+
+# Elk uur een check zonder Claude (`metac watch`): staan er open toernooivragen zonder
+# voorspelling, en is het dagplafond nog niet bereikt? Alleen dan start Claude Code met
+# Wouters abonnement (geen API-kosten) en voert één run uit volgens CLAUDE.md.
+# Toernooivragen staan 3 uur open, dus een check per uur ziet ze allemaal.
+#
+# Aanzetten (Settings > Secrets and variables > Actions):
+#   secret   METACULUS_TOKEN          token van het bot-account (zonder "Token " ervoor)
+#   secret   CLAUDE_CODE_OAUTH_TOKEN  maak je lokaal met `claude setup-token`
+#   variable BOTRUN_ENABLED           "true" zet het uurschema aan; anders alleen met de hand
+#   variable BOTRUN_MAX_PER_DAY       optioneel, standaard 8 vragen per dag
+#   variable BOTRUN_MAX_PER_RUN       optioneel, standaard 2 vragen per run
+#   variable BOTRUN_MODEL             optioneel, bijvoorbeeld claude-sonnet-5-5 (standaard: Claude Code-standaard)
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Ook starten als er geen open toernooivragen zijn (dan het oefentoernooi)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: bot-run
+  cancel-in-progress: false
+
+env:
+  MC_TOURNAMENTS: minibench,fall-futureeval-2026
+  MC_MAX_QUESTIONS_PER_RUN: ${{ vars.BOTRUN_MAX_PER_RUN || '2' }}
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || vars.BOTRUN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      start: ${{ steps.watch.outputs.start }}
+      post_ids: ${{ steps.watch.outputs.post_ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet .
+
+      - name: Kijk of er iets te doen is
+        id: watch
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+        run: |
+          if [ -z "$METACULUS_TOKEN" ]; then
+            echo "::error::Secret METACULUS_TOKEN ontbreekt."
+            exit 1
+          fi
+          plan=$(metac watch --max-per-day "${{ vars.BOTRUN_MAX_PER_DAY || '8' }}")
+          echo "$plan"
+          echo "start=$(echo "$plan" | jq -r .start)" >> "$GITHUB_OUTPUT"
+          echo "post_ids=$(echo "$plan" | jq -r '.post_ids | map(tostring) | join(",")')" >> "$GITHUB_OUTPUT"
+          echo "### $(echo "$plan" | jq -r .reason)" >> "$GITHUB_STEP_SUMMARY"
+
+  run:
+    needs: check
+    if: needs.check.outputs.start == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet .
+
+      - name: Controleer het abonnementstoken
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error::Secret CLAUDE_CODE_OAUTH_TOKEN ontbreekt; maak het met 'claude setup-token'."
+            exit 1
+          fi
+
+      - name: Run volgens CLAUDE.md
+        uses: anthropics/claude-code-action@v1
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            Je draait automatisch in GitHub Actions; er kijkt niemand mee, dus stel geen vragen.
+            Voer één run uit volgens CLAUDE.md. MC_TOURNAMENTS en MC_MAX_QUESTIONS_PER_RUN staan al in de omgeving.
+            De check vond deze open vragen, die het eerst sluit voorop: ${{ needs.check.outputs.post_ids || 'geen (handmatige run: gebruik het oefentoernooi)' }}.
+            Sla stap 5 van CLAUDE.md over: commit en push niets. De workflow commit notes/logboek/ zelf.
+          claude_args: >-
+            --max-turns 250
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Task,Agent,Skill,TodoWrite"
+            ${{ vars.BOTRUN_MODEL && format('--model {0}', vars.BOTRUN_MODEL) || '' }}
+
+      - name: Commit het logboek naar main
+        if: always()
+        run: |
+          git config user.name "mc_bot run"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add notes/logboek/
+          if git diff --cached --quiet; then
+            echo "Geen nieuwe logregels."
+            exit 0
+          fi
+          git commit -m "Bot-run $(date -u +%Y-%m-%dT%H:%MZ): logboek"
+          for i in 1 2 3; do
+            git pull --rebase --quiet origin main && git push origin HEAD:main && exit 0
+            sleep $((i * 10))
+          done
+          exit 1

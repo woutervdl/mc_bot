@@ -43,3 +43,14 @@ Zie `notes/fase-3.md`.
 Het seizoenstoernooi (`fall-futureeval-2026`) liep ook, maar zat niet in de run: CLAUDE.md keek alleen naar MiniBench en het oefentoernooi. Daar openden 5–19 december 53 vragen (1 tot 8 per dag, venster 3 uur, de laatste op 19-12 03:00 UTC); de bot voorspelde er 0. CLAUDE.md neemt het seizoenstoernooi nu mee. Onzeker: of het bot-account zonder aanmelding mag inzenden in dat toernooi; de eerste inzending laat het zien.
 
 **Voorstel voor na 27 december:** in plaats van drie keer per week een volle run, elk uur een korte check (`metac open --closing-within 3`) die direct stopt als er niets open staat. Een lege check kost weinig; alleen bij een open vraag volgt de volle run. Dat besluit ligt bij Wouter, want het verbruik hangt af van hoeveel vragen er werkelijk vallen.
+
+## Uurcheck zonder Claude (19 december, besluit Wouter)
+Workflow `.github/workflows/bot-run.yml`:
+- **Elk uur een check** in GitHub Actions met `metac watch`, zonder Claude. Die kijkt of er open vragen staan in MiniBench of het seizoenstoernooi waarop de bot nog niet voorspelde, en of het dagplafond (standaard 8 vragen) nog niet bereikt is. Een lege check kost niets van de Claude-limiet. Actions-minuten zijn gratis, want de repo is publiek.
+- **Is er werk**, dan start `anthropics/claude-code-action@v1` met `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). Dat token gebruikt het abonnement, geen API-tegoed. Claude doet hooguit 2 vragen per run volgens CLAUDE.md.
+- **Het logboek** commit de workflow zelf naar main. Het dagplafond telt de logregels van vandaag, dus het werkt alleen als die regels op main staan.
+- **Uit tot 27 december:** het schema draait pas als de variabele `BOTRUN_ENABLED` op `true` staat. Handmatig starten kan altijd (Actions > Bot-run > Run workflow).
+- **Nog te controleren bij de eerste handmatige run:**
+  - of `METACULUS_TOKEN` binnen de action bij Bash aankomt;
+  - of push naar main is toegestaan.
+- **Overbodig hierna:** de geplande taak "Metaculus-run" in de cloud (drie keer per week). Die kan uit blijven.

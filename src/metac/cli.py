@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import budget, forecast, journal, news, validation
+from . import budget, forecast, journal, news, validation, watch
 from .client import MetaculusClient, MetaculusError, closing_within
 
 
@@ -57,6 +57,20 @@ def cmd_open(args: argparse.Namespace) -> int:
     if args.closing_within is not None:
         questions = closing_within(questions, args.closing_within)
     _print(questions)
+    return 0
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    """Eén JSON-regel voor de workflow: moet er een run starten, en met hoeveel vragen?"""
+    from datetime import date
+
+    questions = MetaculusClient().open_questions()
+    if args.closing_within is not None:
+        questions = closing_within(questions, args.closing_within)
+    done = watch.done_today(Path(args.logbook_dir), date.today())
+    result = watch.plan(len(questions), done, args.max_per_day, budget.questions_allowed())
+    result["post_ids"] = [q["post_id"] for q in questions][: result["questions"]]
+    print(json.dumps(result, ensure_ascii=False))
     return 0
 
 
@@ -159,6 +173,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--closing-within", type=float, metavar="UUR", help="Alleen vragen die binnen zoveel uur sluiten"
     )
     open_.set_defaults(func=cmd_open)
+
+    w = sub.add_parser("watch", help="Check zonder Claude: open toernooivragen en ruimte onder het dagplafond")
+    w.add_argument("--max-per-day", type=int, default=watch.DEFAULT_MAX_PER_DAY, help="Hooguit zoveel vragen per dag")
+    w.add_argument("--closing-within", type=float, metavar="UUR", help="Alleen vragen die binnen zoveel uur sluiten")
+    w.add_argument("--logbook-dir", default=str(watch.LOGBOOK_DIR), help="Map met de maandlogboeken")
+    w.set_defaults(func=cmd_watch)
 
     cov = sub.add_parser("coverage", help="Hoeveel toernooivragen openden en op hoeveel de bot voorspelde")
     cov.add_argument("--tournament", default="minibench", help="Slug of id van het toernooi (standaard minibench)")
