@@ -353,3 +353,34 @@ def test_resolution_of_subquestion(fake):
     fake.add("GET", "/posts/301/", g)
     info = client(fake).resolution(301, sub="2026")
     assert info["status"] == "resolved" and info["resolution"] == "yes"
+
+
+# ---------- rate limit ----------
+
+
+def test_429_waits_long_enough_for_cloudflare(fake):
+    """Cloudflare-fout 1015 duurt zo'n minuut; 2 en 4 s wachten (de oude regel) liet de opmerking falen."""
+    waits = []
+    fake.add("GET", "/users/me/", {"error_code": 1015, "retryable": True}, status=429)
+    fake.add("GET", "/users/me/", {"id": 1, "username": "bot"})
+    c = MetaculusClient(transport=fake, retry_wait=2.0, sleep=waits.append)
+    assert c.me()["username"] == "bot"
+    assert waits == [30.0]
+
+
+def test_429_follows_retry_after_hint_but_caps_it(fake):
+    waits = []
+    fake.add("GET", "/users/me/", {"retry_after": 45}, status=429)
+    fake.add("GET", "/users/me/", {"retry_after": 999}, status=429)
+    fake.add("GET", "/users/me/", {"id": 1, "username": "bot"})
+    c = MetaculusClient(transport=fake, retry_wait=0, sleep=waits.append)
+    c.me()
+    assert waits == [45.0, 120.0]
+
+
+def test_5xx_keeps_short_backoff(fake):
+    waits = []
+    fake.add("GET", "/users/me/", b"oops", status=502)
+    fake.add("GET", "/users/me/", {"id": 1, "username": "bot"})
+    MetaculusClient(transport=fake, retry_wait=2.0, sleep=waits.append).me()
+    assert waits == [2.0]
