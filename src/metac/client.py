@@ -24,6 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from typing import Callable
 
 from . import forecast, validation
@@ -263,6 +264,58 @@ class MetaculusClient:
                 break
         return out
 
+    def _posts_opened_since(self, tournament: str, since: str, extra: dict | None = None) -> list[dict]:
+        """Posts uit een toernooi die op of na `since` (ISO-datum of -tijd) openden, nieuwste eerst."""
+        out: list[dict] = []
+        params = {
+            "tournaments": tournament,
+            "statuses": ["open", "closed", "resolved"],
+            "order_by": "-open_time",
+            "limit": PAGE_SIZE,
+            **(extra or {}),
+        }
+        for page in range(MAX_PAGES):
+            data = self._request("GET", "posts/", params={**params, "offset": page * PAGE_SIZE})
+            posts = data.get("results", [])
+            for post in posts:
+                opened = post.get("open_time") or (post.get("question") or {}).get("open_time") or ""
+                if opened[: len(since)] < since:
+                    return out
+                out.append(post)
+            if not posts or not data.get("next"):
+                break
+        return out
+
+    def coverage(self, tournament: str, since: str) -> dict:
+        """Hoeveel vragen uit een toernooi sinds `since` openden, en op hoeveel de bot voorspelde.
+
+        Toernooivragen staan soms maar drie uur open; dit laat zien hoeveel de geplande runs missen."""
+        posts = self._posts_opened_since(tournament, since)
+        mine = {p["id"] for p in self._posts_opened_since(tournament, since, {"forecaster_id": self.me()["id"]})}
+        per_day: dict[str, dict] = {}
+        windows: list[float] = []
+        for post in posts:
+            day = (post.get("open_time") or "")[:10]
+            row = per_day.setdefault(day, {"opened": 0, "forecast": 0})
+            row["opened"] += 1
+            row["forecast"] += post["id"] in mine
+            hours = _hours_between(post.get("open_time"), post.get("scheduled_close_time"))
+            if hours is not None:
+                windows.append(hours)
+        total = len(posts)
+        hit = sum(1 for p in posts if p["id"] in mine)
+        return {
+            "tournament": tournament,
+            "since": since,
+            "opened": total,
+            "forecast": hit,
+            "missed": total - hit,
+            "coverage": round(hit / total, 3) if total else None,
+            "last_opened": posts[0].get("open_time") if posts else None,
+            "median_window_hours": round(sorted(windows)[len(windows) // 2], 1) if windows else None,
+            "per_day": dict(sorted(per_day.items())),
+        }
+
     def staff_comments(self, post_id: int, limit: int = 10) -> list[dict]:
         """Opmerkingen van Metaculus-medewerkers bij een vraag, nieuwste eerst.
 
@@ -358,6 +411,33 @@ class MetaculusClient:
 
 
 # ---------- vertalen van API-JSON ----------
+
+
+def _parse_time(text: str | None) -> datetime | None:
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _hours_between(start: str | None, end: str | None) -> float | None:
+    a, b = _parse_time(start), _parse_time(end)
+    if a is None or b is None:
+        return None
+    return (b - a).total_seconds() / 3600
+
+
+def closing_within(summaries: list[dict], hours: float, now: datetime | None = None) -> list[dict]:
+    """Alleen vragen die binnen `hours` uur sluiten (voor wie maar een paar uur open staat)."""
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for item in summaries:
+        close = _parse_time(item.get("scheduled_close_time"))
+        if close is not None and (close - now).total_seconds() <= hours * 3600:
+            out.append(item)
+    return out
 
 
 def post_projects(post: dict) -> set[str]:

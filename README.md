@@ -45,11 +45,12 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | --- | --- |
 | `metac whoami` | Test de verbinding en laat zien welk account bij het token hoort |
 | `metac budget` | Hoeveel vragen deze run mag verwerken |
-| `metac open [--all]` | Open vragen in `MC_TOURNAMENTS` die nog geen voorspelling hebben |
+| `metac open [--all] [--closing-within UUR]` | Open vragen in `MC_TOURNAMENTS` die nog geen voorspelling hebben, eventueel alleen die binnen zoveel uur sluiten |
 | `metac show <id>` | Volledige vraag, inclusief bereik en opties |
 | `metac news "<zoekopdracht>" [--days 30] [--limit 10] [--before JJJJ-MM-DD]` | Recent nieuws uit de ingestelde nieuwsbron; met `--before` alleen nieuws van vóór die datum |
 | `metac backtest [--tournament ...] [--limit 10]` | Uitgekomen vragen zonder uitkomst, om achteraf te voorspellen (skill backtesten) |
 | `metac results [--since JJJJ-MM-DD] [--limit 20]` | Uitgekomen vragen met eigen voorspelling, uitkomst en score |
+| `metac coverage [--tournament minibench] [--days 7]` | Hoeveel toernooivragen openden en op hoeveel de bot voorspelde, per dag |
 | `metac comments <id>` | Opmerkingen van Metaculus-medewerkers (verduidelijkingen over de resolutie) |
 | `metac log --file r.json` | Alle schattingen van één voorspelling in `notes/logboek/voorspellingen.jsonl` |
 | `metac score` | Eigen log-score per schatterrol op uitgekomen vragen uit dat logboek |

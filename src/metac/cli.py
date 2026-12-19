@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from . import budget, forecast, journal, news, validation
-from .client import MetaculusClient, MetaculusError
+from .client import MetaculusClient, MetaculusError, closing_within
 
 
 def _percentile_value(text: str) -> float:
@@ -53,7 +53,16 @@ def cmd_budget(_: argparse.Namespace) -> int:
 
 
 def cmd_open(args: argparse.Namespace) -> int:
-    _print(MetaculusClient().open_questions(include_forecasted=args.all))
+    questions = MetaculusClient().open_questions(include_forecasted=args.all)
+    if args.closing_within is not None:
+        questions = closing_within(questions, args.closing_within)
+    _print(questions)
+    return 0
+
+
+def cmd_coverage(args: argparse.Namespace) -> int:
+    since = args.since or time.strftime("%Y-%m-%d", time.gmtime(time.time() - args.days * 86400))
+    _print(MetaculusClient().coverage(args.tournament, since))
     return 0
 
 
@@ -146,7 +155,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     open_ = sub.add_parser("open", help="Open vragen zonder voorspelling (toernooien uit MC_TOURNAMENTS)")
     open_.add_argument("--all", action="store_true", help="Ook vragen die al een voorspelling hebben")
+    open_.add_argument(
+        "--closing-within", type=float, metavar="UUR", help="Alleen vragen die binnen zoveel uur sluiten"
+    )
     open_.set_defaults(func=cmd_open)
+
+    cov = sub.add_parser("coverage", help="Hoeveel toernooivragen openden en op hoeveel de bot voorspelde")
+    cov.add_argument("--tournament", default="minibench", help="Slug of id van het toernooi (standaard minibench)")
+    cov.add_argument("--days", type=int, default=7, help="Hoeveel dagen terug (standaard 7)")
+    cov.add_argument("--since", help="Vanaf deze datum (JJJJ-MM-DD), overschrijft --days")
+    cov.set_defaults(func=cmd_coverage)
 
     show = sub.add_parser("show", help="Eén vraag tonen")
     show.add_argument("id", type=int, help="Post-id, het getal in metaculus.com/questions/<id>/")

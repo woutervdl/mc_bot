@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Evalueren
 
-1. Haal uitgekomen vragen en de officiële scores op met `metac results --since <datum>`.
+1. Haal uitgekomen vragen en de officiële scores op met `metac results --since <datum>`. Kijk met `metac coverage --days 7` hoeveel MiniBench-vragen de runs misten.
    Scoor daarnaast elke schatterrol apart met `metac score`. Die scores zijn eigen log-scores (0 = gokken, hoger is beter), bedoeld om de rollen onderling te vergelijken.
 2. Schrijf `notes/weekrapporten/<jjjj>-W<week>.md` met:
    - aantal voorspelde en gemiste vragen,
