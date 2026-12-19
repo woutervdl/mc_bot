@@ -33,6 +33,8 @@ DEFAULT_TOURNAMENTS = ("bot-testing-area",)
 PAGE_SIZE = 100
 MAX_PAGES = 20
 RETRY_STATUSES = {429, 500, 502, 503, 504}
+RATE_LIMIT_FACTOR = 15  # bij 429: 30 s, dan 60 s (met retry_wait 2)
+RATE_LIMIT_MAX_WAIT = 120.0
 
 # (methode, url, headers, body) -> (status, body)
 Transport = Callable[[str, str, dict, bytes | None], tuple[int, bytes]]
@@ -77,12 +79,14 @@ class MetaculusClient:
         tournaments: tuple[str, ...] | None = None,
         transport: Transport | None = None,
         retry_wait: float = 2.0,
+        sleep=time.sleep,
     ) -> None:
         self._token = token or os.environ.get("METACULUS_TOKEN") or None
         self.base_url = (base_url or os.environ.get("METACULUS_API_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.tournaments = tuple(tournaments) if tournaments else configured_tournaments()
         self._transport = transport or _urllib_transport
         self._retry_wait = retry_wait
+        self._sleep = sleep
 
     # ---------- HTTP ----------
 
@@ -102,7 +106,7 @@ class MetaculusClient:
             status, raw = self._transport(method, url, headers, data)
             if status not in RETRY_STATUSES or attempt == 2:
                 break
-            time.sleep(self._retry_wait * (2**attempt))
+            self._sleep(self._retry_delay(status, raw, attempt))
 
         text = raw.decode("utf-8", errors="replace") if raw else ""
         if status in (401, 403):
@@ -119,6 +123,21 @@ class MetaculusClient:
             return json.loads(text)
         except json.JSONDecodeError:
             return text
+
+    def _retry_delay(self, status: int, raw: bytes | None, attempt: int) -> float:
+        """Wachttijd voor een nieuwe poging.
+
+        Cloudflare (fout 1015) blokkeert bij een 429 zo'n minuut; een paar seconden wachten helpt dan niet.
+        Noemt het antwoord zelf een wachttijd (`retry_after`), dan volgen we die, tot RATE_LIMIT_MAX_WAIT.
+        """
+        base = self._retry_wait * (2**attempt)
+        if status != 429:
+            return base
+        try:
+            hinted = float(json.loads(raw or b"{}").get("retry_after") or 0)
+        except (ValueError, AttributeError, TypeError):
+            hinted = 0.0
+        return min(max(hinted, base * RATE_LIMIT_FACTOR), RATE_LIMIT_MAX_WAIT)
 
     # ---------- lezen ----------
 
