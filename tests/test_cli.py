@@ -110,3 +110,17 @@ def test_open_closing_within_filters(monkeypatch, capsys):
     monkeypatch.setattr(cli, "MetaculusClient", FakeClient)
     assert main(["open", "--closing-within", "6"]) == 0
     assert [q["post_id"] for q in json.loads(capsys.readouterr().out)] == [1]
+
+
+def test_watch_prints_plan(monkeypatch, capsys, tmp_path):
+    from metac import cli
+
+    class FakeClient:
+        def open_questions(self, include_forecasted=False):
+            return [{"post_id": 5, "scheduled_close_time": "2000-01-01T00:00:00Z"}, {"post_id": 6}]
+
+    monkeypatch.setattr(cli, "MetaculusClient", FakeClient)
+    monkeypatch.setenv("MC_MAX_QUESTIONS_PER_RUN", "1")
+    assert main(["watch", "--logbook-dir", str(tmp_path)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["start"] and out["questions"] == 1 and out["post_ids"] == [5]

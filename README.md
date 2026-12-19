@@ -51,6 +51,7 @@ Ids zijn post-ids: het getal in `metaculus.com/questions/<id>/`.
 | `metac backtest [--tournament ...] [--limit 10]` | Uitgekomen vragen zonder uitkomst, om achteraf te voorspellen (skill backtesten) |
 | `metac results [--since JJJJ-MM-DD] [--limit 20]` | Uitgekomen vragen met eigen voorspelling, uitkomst en score |
 | `metac coverage [--tournament minibench] [--days 7]` | Hoeveel toernooivragen openden en op hoeveel de bot voorspelde, per dag |
+| `metac watch [--max-per-day 8]` | Check zonder Claude voor de workflow Bot-run: open toernooivragen en ruimte onder het dagplafond |
 | `metac comments <id>` | Opmerkingen van Metaculus-medewerkers (verduidelijkingen over de resolutie) |
 | `metac log --file r.json` | Alle schattingen van één voorspelling in `notes/logboek/voorspellingen.jsonl` |
 | `metac score` | Eigen log-score per schatterrol op uitgekomen vragen uit dat logboek |
