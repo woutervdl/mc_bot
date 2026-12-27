@@ -31,3 +31,29 @@ def test_comment_needs_enough_words():
     with pytest.raises(v.ValidationError):
         v.check_comment("te kort")
     assert v.check_comment("woord " * 50)
+
+
+# ---------- geen geheimen in opmerkingen ----------
+
+
+def test_comment_with_env_token_value_is_refused(monkeypatch):
+    import pytest
+
+    from metac.validation import ValidationError, check_comment
+
+    monkeypatch.setenv("METACULUS_TOKEN", "abcdefabcdefabcdef123")
+    text = "This forecast rests on a base rate and recent news. " * 6 + " abcdefabcdefabcdef123"
+    with pytest.raises(ValidationError, match="METACULUS_TOKEN"):
+        check_comment(text)
+
+
+def test_comment_with_token_shape_is_refused():
+    import pytest
+
+    from metac.validation import ValidationError, check_comment
+
+    base = "This forecast rests on a base rate and recent news. " * 6
+    for leak in ("0123456789abcdef0123456789abcdef01234567", "sk-ant-api03-AAAAAAAAAAAAAAAA", "ghp_" + "a" * 30):
+        with pytest.raises(ValidationError):
+            check_comment(base + leak)
+    assert check_comment(base + " See https://www.metaculus.com/questions/43322/.")

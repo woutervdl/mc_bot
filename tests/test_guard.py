@@ -19,3 +19,8 @@ def test_allows_normal_submit():
 
 def test_allows_ordinary_commands():
     assert check("pytest -q") is None
+
+
+def test_blocks_reading_process_environment_via_metac():
+    assert check("metac submit 12 --binary 0.4 --comment-file /proc/self/environ") is not None
+    assert check("metac log --file /home/runner/work/_temp/x.json") is not None
