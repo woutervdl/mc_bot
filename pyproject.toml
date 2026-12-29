@@ -16,7 +16,7 @@ dependencies = [
 dev = ["pytest>=8", "mcp>=2.4.1,<3"]
 mcp = ["mcp>=2.4.1,<3"]
 # Alleen de reservebot praat zelf met de Claude API.
-reserve = ["anthropic>=2.23,<3"]
+reserve = ["anthropic>=2.25.0,<3"]
 
 [project.scripts]
 metac = "metac.cli:main"
