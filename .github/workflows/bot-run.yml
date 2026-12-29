@@ -41,7 +41,7 @@ concurrency:
 
 env:
   MC_MAX_QUESTIONS_PER_RUN: ${{ vars.BOTRUN_MAX_PER_RUN || '2' }}
-  TOURNAMENT_LIST: minibench,fall-futureeval-2026
+  TOURNAMENT_LIST: minibench,fall-futureeval-2026,spring-futureeval-2027  # fall loopt tot 5-3-2027, spring vanaf 25-1-2027
 
 jobs:
   check:
