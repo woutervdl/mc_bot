@@ -103,6 +103,7 @@ jobs:
           fi
 
       - name: Run volgens CLAUDE.md
+        id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         env:
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
@@ -124,6 +125,12 @@ jobs:
             --allowedTools "Bash(metac:*),Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Task,Agent,Skill,TodoWrite"
             --disallowedTools "Bash(pytest:*),Bash(python:*),Bash(python3:*),Read(//proc/**),Read(~/.claude/**),Read(//home/runner/work/_temp/**),Edit(//**/.git/**),Write(//**/.git/**)"
             ${{ vars.BOTRUN_MODEL && format('--model {0}', vars.BOTRUN_MODEL) || '' }}
+
+      - name: Samenvatting van de run (verbruik, commando's, slotbericht)
+        if: always()
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: python -m metac.run_summary "${EXECUTION_FILE:-/home/runner/work/_temp/claude-execution-output.json}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Bewaar het logboek
         if: always()
