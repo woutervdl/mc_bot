@@ -7,3 +7,4 @@
 {"post_id": 47236, "type": "binary", "variant": "rollen-v1", "estimates": {"buitenkant": 0.04, "binnenkant": 0.04, "tegenspraak": 0.04}, "final": 0.04, "date": "2026-12-19"}
 {"post_id": 47399, "type": "binary", "variant": "rollen-v1", "estimates": {"buitenkant": 0.62, "binnenkant": 0.53, "tegenspraak": 0.55}, "final": 0.55, "date": "2026-12-29"}
 {"post_id": 47400, "type": "binary", "variant": "rollen-v1", "estimates": {"buitenkant": 0.02, "binnenkant": 0.04, "tegenspraak": 0.05}, "final": 0.04, "date": "2026-12-29"}
+{"post_id": 47325, "type": "discrete", "variant": "rollen-v1", "estimates": {"buitenkant": [0.7, 1.8, 3.6, 6.2, 10.5], "binnenkant": [1.5, 2.8, 4.4, 6.6, 10.3], "tegenspraak": [1.6, 3.6, 5.3, 7.2, 10.8]}, "final": [1.5, 2.8, 4.4, 6.6, 10.5], "date": "2026-12-29"}
