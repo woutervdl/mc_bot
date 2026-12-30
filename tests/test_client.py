@@ -456,3 +456,35 @@ def test_question_detail_flags_hidden_fields():
     detail = question_detail(post)
     assert detail["hidden_fields"] == ["description", "resolution_criteria"]
     assert "hidden_fields" not in question_detail(make_post(5, 6))
+
+
+def test_lost_connection_is_retried_for_reads_and_forecasts_but_not_comments():
+    from metac.client import NO_CONNECTION, MetaculusClient
+
+    calls = []
+
+    def broken(method, url, headers, body):
+        calls.append(url)
+        return NO_CONNECTION, b"timed out"
+
+    c = MetaculusClient(token="t", transport=broken, sleep=lambda _s: None)
+    for method, path, tries in (("GET", "users/me/", 3), ("POST", "questions/forecast/", 3), ("POST", "comments/create/", 1)):
+        calls.clear()
+        with pytest.raises(MetaculusError, match="geen verbinding"):
+            c._request(method, path)
+        assert len(calls) == tries, path
+
+
+def test_coverage_ignores_announcements(fake):
+    notebook = {"id": 9, "open_time": "2026-12-16T21:00:00Z", "notebook": {}}
+    fake.add("GET", "/posts/", {"results": [notebook, _timed(3, "2026-12-16T20:00:00Z", "2026-12-16T23:00:00Z")], "next": None})
+    fake.add("GET", "/posts/", {"results": [], "next": None})
+    fake.add("GET", "/users/me/", {"id": 7})
+    assert client(fake).coverage("minibench", "2026-12-14")["opened"] == 1
+
+
+def test_question_shows_number_of_forecasters(fake):
+    post = make_post()
+    post["nr_forecasters"] = 299
+    fake.add("GET", "/posts/101/", post)
+    assert client(fake).question(101)["forecasters"] == 299

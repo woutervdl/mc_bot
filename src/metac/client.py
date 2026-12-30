@@ -32,10 +32,12 @@ from typing import Callable
 from . import forecast, validation
 
 DEFAULT_BASE_URL = "https://www.metaculus.com/api"
+COMMENT_PATH = "comments/create/"
 DEFAULT_TOURNAMENTS = ("bot-testing-area",)
 PAGE_SIZE = 100
 MAX_PAGES = 20
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+NO_CONNECTION = 599  # pseudo-status: verbinding verbroken of time-out
+RETRY_STATUSES = {429, 500, 502, 503, 504, NO_CONNECTION}
 RATE_LIMIT_FACTOR = 15  # bij 429: 30 s, dan 60 s (met retry_wait 2)
 RATE_LIMIT_MAX_WAIT = 120.0
 
@@ -72,6 +74,8 @@ def _urllib_transport(method: str, url: str, headers: dict, body: bytes | None) 
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+        return NO_CONNECTION, str(getattr(exc, "reason", exc)).encode()
 
 
 class MetaculusClient:
@@ -105,9 +109,12 @@ class MetaculusClient:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
 
+        # Een opmerking kan zijn aangekomen terwijl het antwoord wegviel; opnieuw sturen geeft dan een dubbele.
+        # Een voorspelling opnieuw sturen is onschuldig: die vervangt de vorige.
+        resend_ok = path != COMMENT_PATH
         for attempt in range(3):
             status, raw = self._transport(method, url, headers, data)
-            if status not in RETRY_STATUSES or attempt == 2:
+            if status not in RETRY_STATUSES or attempt == 2 or (status == NO_CONNECTION and not resend_ok):
                 break
             self._sleep(self._retry_delay(status, raw, attempt))
 
@@ -118,6 +125,8 @@ class MetaculusClient:
                 "Controleer het token: de header moet 'Authorization: Token <token>' zijn.",
                 status,
             )
+        if status == NO_CONNECTION:
+            raise MetaculusError(f"{method} {path}: geen verbinding met Metaculus ({text[:200]}).", status)
         if status >= 400:
             raise MetaculusError(f"{method} {path} gaf {status}: {text[:500]}", status)
         if not text:
@@ -283,7 +292,9 @@ class MetaculusClient:
                 opened = post.get("open_time") or (post.get("question") or {}).get("open_time") or ""
                 if opened[: len(since)] < since:
                     return out
-                out.append(post)
+                # Aankondigingen (notebooks) staan ook in een toernooi, maar zijn geen gemiste vraag.
+                if "question" in post or "group_of_questions" in post:
+                    out.append(post)
             if not posts or not data.get("next"):
                 break
         return out
@@ -398,7 +409,7 @@ class MetaculusClient:
 
         self._request("POST", "questions/forecast/", body=bodies)
         try:
-            self._request("POST", "comments/create/", body=comment_body)
+            self._request("POST", COMMENT_PATH, body=comment_body)
         except MetaculusError as exc:
             raise MetaculusError(
                 f"Voorspelling op {post_id} is ingediend, maar de opmerking niet: {exc}. "
@@ -592,6 +603,7 @@ def question_detail(post: dict) -> dict | None:
         "unit": q.get("unit"),
         "open_time": q.get("open_time"),
         "scheduled_resolve_time": q.get("scheduled_resolve_time"),
+        "forecasters": post.get("nr_forecasters"),
         "tournaments": sorted(post_projects(post)),
         **_type_details(q),
     }
