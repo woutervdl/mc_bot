@@ -283,3 +283,14 @@ def test_gdelt_before_uses_start_and_end():
 def test_before_must_be_a_date():
     with pytest.raises(NewsError):
         source(FakeGdelt((200, {}))).search("Fed", before="gisteren")
+
+
+def test_backdated_sites_are_dropped_only_in_backtests():
+    from datetime import date
+
+    from metac.news.base import Article, drop_after
+
+    old = Article("Liberals flip riding", "https://x", "2026-11-01T00:00:00Z", "opendatacanada.ca")
+    ok = Article("Byelection called", "https://y", "2026-11-01T00:00:00Z", "cbc.ca")
+    assert drop_after([old, ok], date(2026, 11, 6)) == [ok]
+    assert drop_after([old, ok], None) == [old, ok]
