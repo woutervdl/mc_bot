@@ -33,6 +33,8 @@ from . import forecast, validation
 DEFAULT_PATH = Path("notes/logboek/voorspellingen.jsonl")
 BACKTEST_PATH = Path("notes/logboek/backtest.jsonl")
 TYPES = ("binary", "numeric", "discrete", "date", "multiple_choice")
+SOURCES = ("polymarket",)  # zonder source: Metaculus
+MARKET = "markt"  # naam van de marktprijs in de scores; geen schatter
 
 
 # ---------- waarden lezen ----------
@@ -76,6 +78,11 @@ def check_record(record: dict) -> dict:
     clean["final"] = _check_value(qtype, record["final"], "final")
     if "leak" in clean and not isinstance(clean["leak"], bool):
         raise validation.ValidationError("leak moet true of false zijn.")
+    if "source" in clean:
+        if clean["source"] not in SOURCES:
+            raise validation.ValidationError(f"source moet een van {', '.join(SOURCES)} zijn (of ontbreken bij Metaculus).")
+        if "as_of" not in clean:
+            raise validation.ValidationError("Een marktvraag heeft as_of nodig, voor de marktprijs van die dag.")
     if "as_of" in clean:
         try:
             date.fromisoformat(str(clean["as_of"]))
@@ -93,14 +100,18 @@ def append(record: dict, path: Path = DEFAULT_PATH) -> dict:
 
 
 def read(path: Path = DEFAULT_PATH) -> list[dict]:
-    """Alle logregels; bij dezelfde (deel)vraag telt de laatste (een herinzending)."""
+    """Alle logregels; bij dezelfde (deel)vraag telt de laatste (een herinzending).
+
+    Marktvragen (met `source`) staan er per variant in, zodat varianten op dezelfde
+    vraag naast elkaar te scoren zijn."""
     if not path.exists():
         return []
     latest: dict[tuple, dict] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             rec = json.loads(line)
-            latest[(rec["post_id"], rec.get("sub"))] = rec
+            source = rec.get("source")
+            latest[(source, rec["post_id"], rec.get("sub"), rec.get("variant") if source else None)] = rec
     return list(latest.values())
 
 
@@ -169,7 +180,7 @@ def summarize(scored: list[dict]) -> dict:
     totals: dict[str, list[float]] = {}
     wins: dict[str, int] = {}
     for row in scored:
-        estimators = {k: v for k, v in row["scores"].items() if k != "final"}
+        estimators = {k: v for k, v in row["scores"].items() if k not in ("final", MARKET)}
         for k, v in row["scores"].items():
             totals.setdefault(k, []).append(v)
         if estimators:
@@ -180,3 +191,13 @@ def summarize(scored: list[dict]) -> dict:
         "mean_score": {k: round(sum(v) / len(v), 1) for k, v in totals.items()},
         "best_count": wins,
     }
+
+
+def compare_to_market(scored: list[dict]) -> dict | None:
+    """Gemiddeld verschil per vraag tussen de eindvoorspelling en de marktprijs, met standaardfout."""
+    diffs = [r["scores"]["final"] - r["scores"][MARKET] for r in scored if MARKET in r["scores"]]
+    if not diffs:
+        return None
+    n, mean = len(diffs), sum(diffs) / len(diffs)
+    se = math.sqrt(sum((d - mean) ** 2 for d in diffs) / (n - 1) / n) if n > 1 else None
+    return {"questions": n, "final_minus_market": round(mean, 1), "standard_error": None if se is None else round(se, 1)}

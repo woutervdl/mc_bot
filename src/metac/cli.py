@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import budget, forecast, journal, news, validation, watch
+from . import budget, forecast, journal, markets, news, validation, watch
 from .client import MetaculusClient, MetaculusError, closing_within
 
 
@@ -110,6 +110,15 @@ def cmd_results(args: argparse.Namespace) -> int:
 
 
 def cmd_backtest(args: argparse.Namespace) -> int:
+    if args.source == "polymarket":
+        logged = journal.read(Path(args.journal))
+        done = {r["post_id"] for r in logged if r.get("source") == args.source}
+        _print(
+            markets.PolymarketClient().questions(
+                args.after, limit=args.limit, skip_ids=done, max_days=args.max_days, min_volume=args.min_volume
+            )
+        )
+        return 0
     _print(
         MetaculusClient().backtest_questions(
             args.tournament, after=args.after, limit=args.limit, offset=args.offset
@@ -125,32 +134,47 @@ def cmd_log(args: argparse.Namespace) -> int:
     return 0
 
 
+def _outcome(record: dict, client: MetaculusClient, market_client: markets.PolymarketClient) -> dict:
+    if record.get("source") == "polymarket":
+        return {"scaling": None, **market_client.outcome(record["post_id"], record["as_of"])}
+    info = client.resolution(record["post_id"], sub=record.get("sub"))
+    return info if info["status"] == "resolved" else {**info, "resolution": None}
+
+
 def cmd_score(args: argparse.Namespace) -> int:
     """Scoor elke schatter op uitgekomen vragen uit het logboek."""
-    client = MetaculusClient()
+    client, market_client = MetaculusClient(), markets.PolymarketClient()
     scored, open_count, leaks = [], 0, 0
     for i, record in enumerate(journal.read(Path(args.journal))):
+        if args.variant and record.get("variant") != args.variant:
+            continue
         if record.get("leak") and not args.include_leaks:
             leaks += 1
             continue
         if i:
             time.sleep(args.pause)  # Cloudflare knijpt af na ~10 snelle verzoeken
-        info = client.resolution(record["post_id"], sub=record.get("sub"))
+        info = _outcome(record, client, market_client)
         res = info["resolution"]
-        if info["status"] != "resolved" or res in (None, "annulled", "ambiguous"):
+        if res in (None, "annulled", "ambiguous"):
             open_count += 1
             continue
-        scored.append(
-            {"post_id": record["post_id"], "sub": record.get("sub"), "resolution": res, "scores": journal.score_record(record, res, info["scaling"])}
-        )
-    _print(
-        {
-            "summary": journal.summarize(scored),
-            "not_resolved": open_count,
-            "skipped_leaks": leaks,
-            "questions": scored,
-        }
-    )
+        scores = journal.score_record(record, res, info["scaling"])
+        if info.get("market_price") is not None:
+            scores[journal.MARKET] = round(journal.score_binary(info["market_price"], res), 1)
+        row = {"post_id": record["post_id"], "sub": record.get("sub"), "resolution": res, "scores": scores}
+        if record.get("source"):
+            row.update(variant=record.get("variant"), final=record["final"], market_price=info["market_price"])
+        scored.append(row)
+    out = {
+        "summary": journal.summarize(scored),
+        "not_resolved": open_count,
+        "skipped_leaks": leaks,
+        "questions": scored,
+    }
+    versus = journal.compare_to_market(scored)
+    if versus:
+        out["versus_market"] = versus
+    _print(out)
     return 0
 
 
@@ -210,7 +234,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     bt = sub.add_parser("backtest", help="Uitgekomen vragen zonder uitkomst, om achteraf te voorspellen")
     bt.add_argument("--tournament", default="fall-futureeval-2026", help="Slug of id van het toernooi")
-    bt.add_argument("--after", default="2026-07-01", help="Alleen vragen die na deze datum openden (na de kennisgrens)")
+    bt.add_argument("--source", choices=("metaculus", "polymarket"), default="metaculus", help="Waar de vragen vandaan komen")
+    bt.add_argument(
+        "--after", default="2026-11-01", help="Alleen vragen die vanaf deze datum openden (na de kennisgrens)"
+    )
+    bt.add_argument("--max-days", type=int, default=45, help="Polymarket: hooguit zoveel dagen looptijd")
+    bt.add_argument("--min-volume", type=float, default=10_000, help="Polymarket: minimaal handelsvolume in dollar")
+    bt.add_argument(
+        "--journal", default=str(journal.BACKTEST_PATH), help="Polymarket: sla vragen over die hier al in staan"
+    )
     bt.add_argument("--limit", type=int, default=10)
     bt.add_argument("--offset", type=int, default=0, help="Sla de eerste N van de lijst van Metaculus over")
     bt.set_defaults(func=cmd_backtest)
@@ -223,6 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
     score = sub.add_parser("score", help="Scores per schatter op uitgekomen vragen uit het logboek")
     score.add_argument("--journal", default=str(journal.DEFAULT_PATH), help="Pad naar het logboek")
     score.add_argument("--include-leaks", action="store_true", help="Ook backtestvragen met een lek meetellen")
+    score.add_argument("--variant", help="Alleen logregels van deze variant")
     score.add_argument("--pause", type=float, default=1.5, help="Seconden tussen verzoeken (rate limit)")
     score.set_defaults(func=cmd_score)
 
@@ -272,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(_join_negative_values(list(argv)))
     try:
         return args.func(args)
-    except (validation.ValidationError, MetaculusError, news.NewsError, OSError, ValueError) as exc:
+    except (validation.ValidationError, MetaculusError, markets.MarketError, news.NewsError, OSError, ValueError) as exc:
         print(f"Fout: {exc}", file=sys.stderr)
         return 1
 
