@@ -1,4 +1,5 @@
 import json
+import math
 
 import pytest
 
@@ -53,6 +54,26 @@ def test_continuous_score_prefers_distribution_near_outcome():
     assert near > 0 > far
     above = journal.score_percentiles([40, 45, 50, 55, 60], "above_upper_bound", s)
     assert above < near
+
+
+def test_outcome_outside_bound_uses_metaculus_baseline(monkeypatch):
+    """Buiten een open grens is de basislijn 0,05, niet één vak."""
+    s = forecast.Scaling(0.0, 100.0, None, False, True)
+    cdf = [0.9 * i / 200 for i in range(201)]
+    monkeypatch.setattr(forecast, "percentiles_to_cdf", lambda *_: cdf)
+    values = [1, 2, 3, 4, 5]
+    assert journal.score_percentiles(values, "above_upper_bound", s) == pytest.approx(50 * math.log(0.1 / 0.05))
+    assert journal.score_percentiles(values, "50", s) == pytest.approx(50 * math.log(0.9 / 0.95))
+
+
+def test_score_skips_deleted_questions(tmp_path, fake, monkeypatch, capsys):
+    from metac import client as client_mod
+
+    monkeypatch.setattr(client_mod, "_urllib_transport", fake)  # kent geen enkele vraag: 404
+    path = tmp_path / "v.jsonl"
+    journal.append({**BINARY, "post_id": 43327}, path)
+    assert main(["score", "--journal", str(path), "--pause", "0"]) == 0
+    assert json.loads(capsys.readouterr().out)["missing"] == [43327]
 
 
 def test_summary_counts_best_estimator():

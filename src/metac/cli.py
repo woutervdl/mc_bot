@@ -144,7 +144,7 @@ def _outcome(record: dict, client: MetaculusClient, market_client: markets.Polym
 def cmd_score(args: argparse.Namespace) -> int:
     """Scoor elke schatter op uitgekomen vragen uit het logboek."""
     client, market_client = MetaculusClient(), markets.PolymarketClient()
-    scored, open_count, leaks = [], 0, 0
+    scored, open_count, leaks, missing = [], 0, 0, []
     for i, record in enumerate(journal.read(Path(args.journal))):
         if args.variant and record.get("variant") != args.variant:
             continue
@@ -153,7 +153,13 @@ def cmd_score(args: argparse.Namespace) -> int:
             continue
         if i:
             time.sleep(args.pause)  # Cloudflare knijpt af na ~10 snelle verzoeken
-        info = _outcome(record, client, market_client)
+        try:
+            info = _outcome(record, client, market_client)
+        except (MetaculusError, markets.MarketError) as exc:
+            if exc.status != 404:
+                raise
+            missing.append(record["post_id"])  # vraag bestaat niet meer
+            continue
         res = info["resolution"]
         if res in (None, "annulled", "ambiguous"):
             open_count += 1
@@ -169,6 +175,7 @@ def cmd_score(args: argparse.Namespace) -> int:
         "summary": journal.summarize(scored),
         "not_resolved": open_count,
         "skipped_leaks": leaks,
+        "missing": missing,
         "questions": scored,
     }
     versus = journal.compare_to_market(scored)

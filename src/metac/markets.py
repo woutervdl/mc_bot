@@ -23,28 +23,34 @@ import json
 import re
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 from .news import http
 
 GAMMA_URL = "https://gamma-api.polymarket.com"
-CLOB_URL = "https://clob.polymarket.com"
+DATA_URL = "https://data-api.polymarket.com"
 # Polymarket zit achter Cloudflare, dat de standaard-User-Agent van urllib kan weigeren.
 HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (compatible; python-client)"}
 PAGE_SIZE = 100
 MAX_PAGES = 40
 RETRY_WAITS = (2.0, 10.0, 30.0)
+WORKERS = 6  # dagen tegelijk ophalen
 
 # Onderwerpen die in MiniBench en het seizoenstoernooi niet of nauwelijks voorkomen.
 SKIP_TAGS = frozenset({
     "sports", "esports", "games", "crypto-prices", "up-or-down", "recurring", "weather",
-    "mentions", "mention-markets", "tweets-markets", "tweet-markets", "memecoins", "airdrops",
+    "mentions", "mention-markets", "tweets-markets", "tweet-markets", "memecoins", "airdrops", "streamer", "live-streams",
 })
 SKIP_TITLE = re.compile(r"up or down|\btweets?\b|\bposts? from\b|\bsay\b.*\bduring\b|will .* say ", re.IGNORECASE)
 
 
 class MarketError(RuntimeError):
     """Een fout van of bij het praten met Polymarket."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def _json_list(value) -> list:
@@ -129,18 +135,19 @@ class PolymarketClient:
             self._sleep,
         )
         if status != 200:
-            raise MarketError(f"Polymarket gaf {status} op {path}: {text[:200]}")
+            raise MarketError(f"Polymarket gaf {status} op {path}: {text[:200]}", status)
         try:
             return json.loads(text)
         except ValueError:
             raise MarketError(f"Polymarket gaf geen geldige JSON op {path}.") from None
 
-    def _closed_markets(self, after: date, today: date, min_volume: float) -> list[dict]:
+    def _closed_on(self, day: date, after: date, min_volume: float) -> list[dict]:
         params = {
             "closed": "true",
             "uma_resolution_status": "resolved",
             "start_date_min": f"{after.isoformat()}T00:00:00Z",
-            "end_date_max": f"{today.isoformat()}T00:00:00Z",
+            "end_date_min": f"{day.isoformat()}T00:00:00Z",
+            "end_date_max": f"{day.isoformat()}T23:59:59Z",
             "volume_num_min": min_volume,
             "include_tag": "true",
             "limit": PAGE_SIZE,
@@ -154,18 +161,29 @@ class PolymarketClient:
                 return out
             params["after_cursor"] = cursor
         # Stil afkappen zou de steekproef vertekenen.
-        raise MarketError(f"Meer dan {MAX_PAGES * PAGE_SIZE} markten; verhoog --min-volume of neem een latere --after.")
+        raise MarketError(f"Meer dan {MAX_PAGES * PAGE_SIZE} markten op {day}; verhoog --min-volume.")
+
+    def _closed_markets(self, after: date, today: date, min_volume: float) -> list[dict]:
+        """Uitgekomen markten, per einddag opgevraagd: over een langere periode geeft Polymarket een 500."""
+        days = [after + timedelta(days=i) for i in range((today - after).days)]
+        with ThreadPoolExecutor(WORKERS) as pool:
+            pages = list(pool.map(lambda d: self._closed_on(d, after, min_volume), days))
+        return list({m["id"]: m for page in pages for m in page}.values())
 
     def price_before(self, market: dict, as_of: date) -> float | None:
-        """Laatste JA-prijs vóór `as_of` 00:00 UTC, of None zonder handel in de drie dagen ervoor."""
+        """Laatste JA-prijs vóór `as_of` 00:00 UTC, of None zonder prijs in de drie dagen ervoor."""
         tokens = _json_list(market.get("clobTokenIds"))
         if not tokens:
             return None
         end = int(datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc).timestamp())
-        params = {"market": tokens[0], "startTs": end - 3 * 86400, "endTs": end, "fidelity": 60}
-        history = self._get(CLOB_URL, "/prices-history", params).get("history") or []
-        points = [(p["t"], float(p["p"])) for p in history if p["t"] < end]
-        return max(points)[1] if points else None
+        # Halfuurdata bewaart Polymarket minstens 90 dagen, 3-uursdata altijd.
+        for bucket in (1800, 10800):
+            params = {"token_id": tokens[0], "start": end - 3 * 86400, "end": end, "bucket_seconds": bucket}
+            data = self._get(DATA_URL, "/v2/prices-history", {**params, "page_size": 500}).get("data") or []
+            points = [(p["timestamp"], float(p["price"])) for p in data if p["timestamp"] < end]
+            if points:
+                return max(points)[1]
+        return None
 
     def questions(
         self,

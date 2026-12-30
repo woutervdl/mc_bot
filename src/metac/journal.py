@@ -34,6 +34,7 @@ DEFAULT_PATH = Path("notes/logboek/voorspellingen.jsonl")
 BACKTEST_PATH = Path("notes/logboek/backtest.jsonl")
 TYPES = ("binary", "numeric", "discrete", "date", "multiple_choice")
 SOURCES = ("polymarket",)  # zonder source: Metaculus
+OUTSIDE_BASELINE = 0.05
 MARKET = "markt"  # naam van de marktprijs in de scores; geen schatter
 
 
@@ -143,18 +144,23 @@ def _resolution_location(resolution: str, s: forecast.Scaling) -> float:
 
 
 def score_percentiles(values: list, resolution: str, s: forecast.Scaling) -> float:
-    """50 * log2 van de kans in het juiste vak, gedeeld door die van een uniforme verdeling."""
+    """Baseline-score van Metaculus voor continue vragen: 100 * ln(kans / basislijn) / 2.
+
+    De basislijn is 0,05 buiten de grenzen; binnen de grenzen is de rest van de kans
+    (1 min 0,05 per open grens) gelijk verdeeld over de vakken. Zie
+    `evaluate_forecasts_baseline_accuracy` in scoring/score_math.py van Metaculus."""
     cdf = forecast.percentiles_to_cdf([percentile_value(v) for v in values], s)
     inner = len(cdf) - 1
     loc = _resolution_location(resolution, s)
     if loc < 0:
-        mass, uniform = cdf[0], 1 / inner
+        mass, baseline = cdf[0], OUTSIDE_BASELINE
     elif loc > 1:
-        mass, uniform = 1 - cdf[-1], 1 / inner
+        mass, baseline = 1 - cdf[-1], OUTSIDE_BASELINE
     else:
         i = min(int(loc * inner), inner - 1)
-        mass, uniform = cdf[i + 1] - cdf[i], 1 / inner
-    return 50 * math.log2(max(mass, 1e-6) / uniform)
+        mass = cdf[i + 1] - cdf[i]
+        baseline = (1 - OUTSIDE_BASELINE * (s.open_lower_bound + s.open_upper_bound)) / inner
+    return 50 * math.log(max(mass, 1e-6) / baseline)
 
 
 def score_value(qtype: str, value, resolution: str, scaling: forecast.Scaling | None = None) -> float:

@@ -42,14 +42,15 @@ class FakePolymarket:
         q = urllib.parse.parse_qs(parts.query)
         if parts.path == "/markets/keyset":
             i = int(q.get("after_cursor", ["0"])[0])
-            body = {"markets": self.rows[i : i + 1]}
-            if i + 1 < len(self.rows):
+            rows = [m for m in self.rows if q["end_date_min"][0] <= m["endDate"] <= q["end_date_max"][0]]
+            body = {"markets": rows[i : i + 1]}
+            if i + 1 < len(rows):
                 body["next_cursor"] = str(i + 1)
-        elif parts.path == "/prices-history":
-            end = int(q["endTs"][0])
-            p = self.prices.get(q["market"][0], 0.4)
+        elif parts.path == "/v2/prices-history":
+            end = int(q["end"][0])
+            p = self.prices.get(q["token_id"][0], 0.4)
             # Het laatste punt ligt op de grens zelf en hoort niet mee te tellen.
-            body = {"history": [{"t": end - 7200, "p": 0.2}, {"t": end - 60, "p": p}, {"t": end, "p": 0.99}]}
+            body = {"data": [{"timestamp": t, "price": x} for t, x in ((end - 7200, 0.2), (end - 60, p), (end, 0.99))]}
         else:
             body = next(m for m in self.rows if parts.path == f"/markets/{m['id']}")
         return 200, json.dumps(body).encode()
@@ -102,7 +103,7 @@ def test_price_is_last_before_as_of():
     out = markets.PolymarketClient(fake).outcome(1, "2026-11-11")
     assert out == {"resolution": "no", "market_price": 0.31}
     end = int(datetime(2026, 11, 11, tzinfo=timezone.utc).timestamp())
-    assert f"endTs={end}" in fake.urls[-1]
+    assert f"&end={end}&" in fake.urls[-1]
 
 
 def test_too_many_pages_is_an_error(monkeypatch):
