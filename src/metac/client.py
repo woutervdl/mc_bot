@@ -236,7 +236,7 @@ class MetaculusClient:
         return results
 
     def backtest_questions(
-        self, tournament: str, after: str = "2026-07-01", limit: int = 10, offset: int = 0
+        self, tournament: str, after: str = "2026-11-01", limit: int = 10, offset: int = 0
     ) -> list[dict]:
         """Uitgekomen enkele vragen uit een toernooi, zonder uitkomst, voor een backtest.
 
