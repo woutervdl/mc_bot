@@ -185,6 +185,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     versus = journal.compare_to_market(scored)
     if versus:
         out["versus_market"] = versus
+        out["tempering"] = journal.tempering_report([r for r in scored if "market_price" in r])
     _print(out)
     return 0
 

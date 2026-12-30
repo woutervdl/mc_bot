@@ -12,6 +12,8 @@ Transport = Callable[[str, dict], tuple[int, bytes]]
 
 MAX_DAYS = 90
 MAX_LIMIT = 50
+# Sites die oude pagina's bijwerken en de oude datum houden; in een backtest verraden ze de uitkomst.
+BACKDATED = ("opendatacanada.ca",)
 
 
 class NewsError(RuntimeError):
@@ -76,4 +78,6 @@ def drop_after(articles: list[Article], before: date | None) -> list[Article]:
     if before is None:
         return articles
     cutoff = before.isoformat()
-    return [a for a in articles if a.published and a.published[:10] < cutoff]
+    return [
+        a for a in articles if a.published and a.published[:10] < cutoff and not a.source.endswith(BACKDATED)
+    ]

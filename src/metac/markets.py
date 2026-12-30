@@ -196,13 +196,14 @@ class PolymarketClient:
         min_days: int = 3,
         max_days: int = 45,
         min_volume: float = 10_000,
-        price_range: tuple[float, float] = (0.05, 0.95),
+        price_range: tuple[float, float] = (0.02, 0.98),
         today: date | None = None,
     ) -> list[dict]:
         """Uitgekomen ja/nee-vragen zonder uitkomst of prijs.
 
-        Vragen die de markt bij opening al (bijna) beslist vond vallen af: daar
-        scoort elke variant hetzelfde."""
+        Ook vragen waar de markt al vrij zeker was doen mee, zoals in een echt toernooi. Alleen
+        met twijfelgevallen zou voorspellen dicht bij 50% vanzelf goed scoren. Buiten 2-98%
+        vallen vragen af: verder gaat de bot zelf ook niet."""
         today = today or datetime.now(timezone.utc).date()
         first = date.fromisoformat(after)
         markets = sorted(self._closed_markets(first, today, min_volume), key=_order)

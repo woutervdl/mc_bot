@@ -35,6 +35,8 @@ BACKTEST_PATH = Path("notes/logboek/backtest.jsonl")
 TYPES = ("binary", "numeric", "discrete", "date", "multiple_choice")
 SOURCES = ("polymarket",)  # zonder source: Metaculus
 OUTSIDE_BASELINE = 0.05
+TEMPER = 0.7  # vastgelegd op 30-12-2026, vóór ronde 2; niet bijstellen op vragen die al gescoord zijn
+DOUBT = (0.10, 0.90)  # marktprijs hierbinnen: twijfelgeval
 MARKET = "markt"  # naam van de marktprijs in de scores; geen schatter
 
 
@@ -207,3 +209,41 @@ def compare_to_market(scored: list[dict]) -> dict | None:
     n, mean = len(diffs), sum(diffs) / len(diffs)
     se = math.sqrt(sum((d - mean) ** 2 for d in diffs) / (n - 1) / n) if n > 1 else None
     return {"questions": n, "final_minus_market": round(mean, 1), "standard_error": None if se is None else round(se, 1)}
+
+
+def temper(p: float, factor: float = TEMPER) -> float:
+    """Haal een kans richting 50% door de log-odds met `factor` te vermenigvuldigen."""
+    p = min(max(p, 0.02), 0.98)
+    odds = (p / (1 - p)) ** factor
+    return odds / (1 + odds)
+
+
+def tempering_report(rows: list[dict]) -> dict:
+    """Eindvoorspelling, getemperde versie en markt, apart voor twijfelgevallen en de rest.
+
+    `rows`: marktvragen met `final`, `market_price` en `resolution`."""
+    groups: dict[str, list[dict]] = {"alles": [], "twijfel": [], "rest": []}
+    for r in rows:
+        if r.get("market_price") is None:
+            continue
+        groups["alles"].append(r)
+        groups["twijfel" if DOUBT[0] <= r["market_price"] <= DOUBT[1] else "rest"].append(r)
+    out = {}
+    for name, items in groups.items():
+        if not items:
+            continue
+        final = [score_binary(r["final"], r["resolution"]) for r in items]
+        soft = [score_binary(temper(r["final"]), r["resolution"]) for r in items]
+        market = [score_binary(r["market_price"], r["resolution"]) for r in items]
+        n, diffs = len(items), [b - a for a, b in zip(final, soft)]
+        mean = sum(diffs) / n
+        se = math.sqrt(sum((d - mean) ** 2 for d in diffs) / (n - 1) / n) if n > 1 else None
+        out[name] = {
+            "questions": n,
+            "final": round(sum(final) / n, 1),
+            "tempered": round(sum(soft) / n, 1),
+            "market": round(sum(market) / n, 1),
+            "tempered_minus_final": round(mean, 1),
+            "standard_error": None if se is None else round(se, 1),
+        }
+    return out
