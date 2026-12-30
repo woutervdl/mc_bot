@@ -1,9 +1,11 @@
 name: Bot-run
 
-# Elk uur een check zonder Claude (`metac watch`): staan er open toernooivragen zonder
+# Een check zonder Claude (`metac watch`): staan er open toernooivragen zonder
 # voorspelling, en is het dagplafond nog niet bereikt? Alleen dan start Claude Code met
 # Wouters abonnement (geen API-kosten) en voert één run uit volgens CLAUDE.md.
-# Toernooivragen staan 3 uur open, dus een check per uur ziet ze allemaal.
+# Toernooivragen staan 3 uur open. GitHub slaat de meeste geplande starts over (in december
+# kwam er eens per 6 uur één door), dus klok.yml start deze workflow elk halfuur; het schema
+# hieronder is alleen de reserve.
 #
 # Aanzetten (Settings > Secrets and variables > Actions):
 #   secret   METACULUS_TOKEN          token van het bot-account (zonder "Token " ervoor)

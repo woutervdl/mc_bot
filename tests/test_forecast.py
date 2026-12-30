@@ -101,3 +101,37 @@ def test_far_closed_bound_gets_no_tail_mass():
     check_cdf(cdf, s)
     assert _at(cdf, s, 50) < 0.015
     assert _at(cdf, s, 80) == pytest.approx(0.05, abs=0.02)
+
+
+def test_log_scale_near_closed_bound_keeps_percentiles():
+    # De marge bij een gesloten grens was 1% van het bereik in eenheden: op een log-as schoof P25 zo flink op.
+    s = Scaling(0.01, 10, 0, False, False)
+    values = [0.012, 0.02, 0.05, 0.08, 0.3]
+    cdf = percentiles_to_cdf(values, s)
+    for level, value in zip((0.05, 0.25, 0.5, 0.75, 0.95), values):
+        assert _at(cdf, s, value) == pytest.approx(level, abs=0.02)
+
+
+def test_p95_just_inside_open_bound_leaves_almost_five_percent_outside():
+    s = Scaling(0, 100, None, True, True)
+    inside = 1 - percentiles_to_cdf([20, 40, 60, 80, 99.9], s)[-1]
+    outside = 1 - percentiles_to_cdf([20, 40, 60, 80, 100.1], s)[-1]
+    assert inside == pytest.approx(outside, abs=0.005)
+    assert inside > 0.045
+
+
+def test_capped_bucket_spills_to_neighbours_not_across_the_axis():
+    # 25% op de gesloten grens past niet in één vak; de rest van de verdeling blijft staan.
+    s = Scaling(0, 100, None, False, True)
+    cdf = percentiles_to_cdf([0, 0.1, 3, 8, 20], s)
+    check_cdf(cdf, s)
+    assert _at(cdf, s, 3) == pytest.approx(0.5, abs=0.02)
+    assert _at(cdf, s, 20) == pytest.approx(0.95, abs=0.02)
+
+
+def test_mass_on_closed_upper_bound_stays_there():
+    s = Scaling(0, 100, None, False, False)
+    cdf = percentiles_to_cdf([10, 30, 60, 100, 120], s)
+    check_cdf(cdf, s)
+    assert _at(cdf, s, 60) == pytest.approx(0.5, abs=0.02)
+    assert 1 - _at(cdf, s, 99) > 0.2

@@ -21,6 +21,15 @@ def _mask(text: str) -> str:
     return _SECRET.sub("***", text)
 
 
+def _denials(result: dict) -> str:
+    """Aantal geweigerde tools, met de namen erbij. Claude Code geeft een lijst; ouder: een aantal."""
+    denied = result.get("permission_denials")
+    if denied is None:
+        return str(result.get("permission_denials_count", "?"))
+    names = sorted({str(d.get("tool_name", "?")) for d in denied})
+    return f"{len(denied)} ({', '.join(names)})" if denied else "0"
+
+
 def summarize(messages: list[dict], max_text: int = 1500) -> str:
     result = next((m for m in reversed(messages) if m.get("type") == "result"), {})
     usage = result.get("usage") or {}
@@ -46,7 +55,7 @@ def summarize(messages: list[dict], max_text: int = 1500) -> str:
             cw=usage.get("cache_creation_input_tokens", "?"),
         ),
         f"- Omgerekende API-prijs (geen echte kosten bij een abonnement): ${result.get('total_cost_usd', 0):.2f}",
-        f"- Geweigerde tools: {result.get('permission_denials_count', '?')}",
+        f"- Geweigerde tools: {_denials(result)}",
         "- Tools: " + (", ".join(f"{k} {v}x" for k, v in sorted(tools.items())) or "geen"),
         "",
         "### Commando's",
