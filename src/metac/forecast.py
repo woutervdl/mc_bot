@@ -138,26 +138,39 @@ class Scaling:
 
 def _anchor_points(values: list[float], s: Scaling) -> list[tuple[float, float]]:
     """(positie, cumulatieve kans)-punten, inclusief de grenzen van de vraag."""
-    span = s.range_max - s.range_min
-    buffer = 1.0 if span > 100 else 0.01 * span
-    adjusted = []
+    # Bij een gesloten grens blijft een percentiel net binnen het bereik. De marge ligt in de
+    # schaal van de vraag (een tiende vak), niet in de eenheid: op een log-as is "1% van het
+    # bereik" een flink stuk van de as, en zou het de mediaan verschuiven.
+    margin = 0.1 / (s.cdf_size - 1)
+    points = []
     for level, value in zip(PERCENTILE_LEVELS, values):
-        if not s.open_lower_bound and value <= s.range_min + buffer:
-            value = s.range_min + buffer
-        if not s.open_upper_bound and value >= s.range_max - buffer:
-            value = s.range_max - buffer
-        adjusted.append((level, value))
-
-    points = [(level, s.to_location(v)) for level, v in adjusted]
+        loc = s.to_location(value)
+        if not s.open_lower_bound:
+            loc = max(loc, margin)
+        if not s.open_upper_bound:
+            loc = min(loc, 1 - margin)
+        points.append((level, loc))
     if not all(math.isfinite(loc) for _, loc in points):
         raise validation.ValidationError("Percentiel ligt onder het nulpunt van de log-schaal.")
-    if points[0][1] > 0:
-        points[:0] = reversed(_tail_points(points[0], points[1], 0.0, s.open_lower_bound))
-    if points[-1][1] < 1:
-        points.extend(_tail_points(points[-1], points[-2], 1.0, s.open_upper_bound, upper=True))
 
-    # Strikt oplopende posities. Vallen twee punten samen (bijv. door de
-    # buffer bij een gesloten grens), dan telt de hoogste kans.
+    # Vallen percentielen samen op de marge bij een gesloten grens, dan ligt de kans daartussen
+    # op de grens zelf. Onderaan telt dan de hoogste kans (P25 op de grens: 25% ligt daar),
+    # bovenaan de laagste (P75 op de grens: 25% ligt daar).
+    while len(points) > 1 and points[0][1] == points[1][1] == margin:
+        points.pop(0)
+    while len(points) > 1 and points[-1][1] == points[-2][1] == 1 - margin:
+        points.pop()
+    if len(points) < 2:
+        raise validation.ValidationError("Percentielen vallen allemaal samen; kan geen CDF maken.")
+
+    below, above = [], []
+    if points[0][1] > 0:
+        below = _tail_points(points[0], points[1], 0.0, s.open_lower_bound)
+    if points[-1][1] < 1:
+        above = _tail_points(points[-1], points[-2], 1.0, s.open_upper_bound, upper=True)
+    points = below[::-1] + points + above
+
+    # Strikt oplopende posities; vallen twee punten toch samen, dan telt de hoogste kans.
     merged: list[tuple[float, float]] = []
     for level, loc in points:
         if merged and loc <= merged[-1][0]:
@@ -182,8 +195,9 @@ def _tail_points(
     buitenste segment (P5-P25 of P75-P95): dikker dan de kern, maar hij raakt
     nul als de grens ver weg ligt. Zo komt er geen kans terecht op waarden ver
     van de verdeling, zoals datums in het verleden of 2,5% voorbij een open
-    grens. Bij een open grens ligt er hooguit de helft van de staartkans (2,5%)
-    voorbij; de vloer van Metaculus (0,1%) komt er in `_standardize` bij.
+    grens. Wat bij een open grens nog niet op is, ligt voorbij de grens: ligt P95
+    er vlak voor, dan is dat bijna 5%. De vloer van Metaculus (0,1%) komt er in
+    `_standardize` bij.
     """
     (edge_level, edge_loc), (inner_level, inner_loc) = edge, inner
     tail = 1 - edge_level if upper else edge_level
@@ -191,7 +205,7 @@ def _tail_points(
     def level(mass: float) -> float:
         return 1 - mass if upper else mass
 
-    cap = tail / 2 if is_open else 0.0
+    cap = tail if is_open else 0.0
     width = abs(inner_loc - edge_loc)
     if width == 0:
         return [(level(cap), bound)]
@@ -222,6 +236,34 @@ def max_pmf(cdf_size: int) -> float:
     return MAX_PMF_DEFAULT * (DEFAULT_CDF_SIZE - 1) / (cdf_size - 1)
 
 
+def _spill_to_neighbours(pmf: list[float], cap: float) -> list[float]:
+    """Begrens elk vak op `cap` en schuif het teveel naar de dichtstbijzijnde vakken met ruimte.
+
+    Het teveel over de hele as verdelen zou de percentielen verderop verschuiven, terwijl de
+    schatter die niet anders bedoelde. Links en rechts krijgen elk de helft; zit één kant vol,
+    dan gaat de rest naar de andere kant."""
+    if sum(pmf) > cap * len(pmf) + 1e-9:
+        raise validation.ValidationError("Kan de CDF niet binnen de regels brengen.")
+    out = [min(p, cap) for p in pmf]
+
+    def push(index: int, step: int, amount: float) -> float:
+        i = index + step
+        while amount > 1e-15 and 0 <= i < len(out):
+            moved = min(cap - out[i], amount)
+            out[i] += moved
+            amount -= moved
+            i += step
+        return amount
+
+    for i, p in enumerate(pmf):
+        excess = p - cap
+        if excess > 0:
+            rest = push(i, -1, excess / 2) + push(i, 1, excess / 2)
+            rest = push(i, -1, rest)
+            push(i, 1, rest)
+    return out
+
+
 def _standardize(cdf: list[float], s: Scaling) -> list[float]:
     """Breng een ruwe CDF binnen de regels van Metaculus.
 
@@ -249,36 +291,8 @@ def _standardize(cdf: list[float], s: Scaling) -> list[float]:
 
     cdf = [floor(f, i / (n - 1)) for i, f in enumerate(cdf)]
 
-    # Begrens de stappen in pmf-ruimte. pmf[0] = kans onder de grens,
-    # pmf[-1] = kans boven de grens; die blijven staan.
-    pmf = [cdf[0]] + [b - a for a, b in zip(cdf, cdf[1:])] + [1.0 - cdf[-1]]
-    inner = pmf[1:-1]
-    cap = max_pmf(n) * 0.95
-
-    def capped_sum(scale: float) -> float:
-        return pmf[0] + sum(min(cap, scale * p) for p in inner) + pmf[-1]
-
-    lo = hi = 1.0
-    for _ in range(100):
-        if capped_sum(hi) >= 1.0:
-            break
-        hi *= 1.2
-    else:
-        raise validation.ValidationError("Kan de CDF niet binnen de regels brengen.")
-    scale = hi
-    for _ in range(100):
-        scale = 0.5 * (lo + hi)
-        total = capped_sum(scale)
-        if total < 1.0:
-            lo = scale
-        else:
-            hi = scale
-        if total == 1.0 or hi - lo < 2e-5:
-            break
-    capped = [min(cap, scale * p) for p in inner]
-    target = cdf[-1] - cdf[0]
-    factor = target / sum(capped)
-    capped = [p * factor for p in capped]
+    # Begrens de stappen. De kans buiten de grenzen (cdf[0] en 1 - cdf[-1]) blijft staan.
+    capped = _spill_to_neighbours([b - a for a, b in zip(cdf, cdf[1:])], max_pmf(n) * 0.95)
 
     out = [cdf[0]]
     for p in capped:

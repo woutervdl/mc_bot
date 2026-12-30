@@ -54,3 +54,10 @@ Workflow `.github/workflows/bot-run.yml`:
   - of `METACULUS_TOKEN` binnen de action bij Bash aankomt;
   - of push naar main is toegestaan.
 - **Overbodig hierna:** de geplande taak "Metaculus-run" in de cloud (drie keer per week). Die kan uit blijven.
+
+## Controle van de keten (30 december)
+- **Uurschema:** GitHub voerde van 19 tot 30 december 42 geplande runs uit, met een mediaan van 6,5 uur ertussen. Van de 93 toernooivragen in die periode stond 35% open tijdens een start; met een start per uur was dat 100%. Daarom start `klok.yml` de Bot-run elk halfuur, via de wachttijd van een environment. Het schema van `bot-run.yml` blijft als reserve.
+- **Plafond:** MiniBench opende op 28 en 29 december 60 vragen. Met 8 per dag haalt de bot daar hooguit 16 van, ook als de klok goed loopt (`BOTRUN_MAX_PER_DAY`).
+- **Inzendingen:** alle tien nog zichtbare voorspellingen op Metaculus zijn gelijk aan het logboek. 43321, 43323 en 43327 geven nu een 404.
+- **Onderzoek in de automatische runs:** er is geen tool geweigerd. Vier zoekopdrachten en geen geopend artikel over vier vragen was dus een keuze van het model (Sonnet 5.5).
+- **Marktprijzen:** voor de meeste toernooivragen bestaat geen markt. Bij een steekproef van 25 vragen op Manifold en Polymarket had er één duidelijk dezelfde vraag (opkomst Servië).

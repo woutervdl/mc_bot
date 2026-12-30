@@ -20,3 +20,9 @@ def test_summary_counts_tools_and_masks_secrets():
 
 def test_summary_without_result():
     assert "Beurten: ?" in summarize([])
+
+
+def test_summary_reads_the_list_of_denied_tools():
+    out = summarize([{"type": "result", "permission_denials": [{"tool_name": "WebFetch"}, {"tool_name": "WebFetch"}]}])
+    assert "Geweigerde tools: 2 (WebFetch)" in out
+    assert "Geweigerde tools: 0" in summarize([{"type": "result", "permission_denials": []}])

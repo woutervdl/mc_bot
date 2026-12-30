@@ -1,0 +1,64 @@
+name: Klok
+
+# Start de Bot-run elk halfuur. GitHub voert het uurschema van bot-run.yml in de praktijk maar
+# eens per 6 uur uit (gemeten 19-30 december 2026), terwijl toernooivragen 3 uur open staan.
+#
+# Hoe: deze workflow wacht op de wachttijd (wait timer) van de environment `klok`, start dan de
+# Bot-run en daarna zichzelf opnieuw. Tijdens het wachten draait er geen machine. Een
+# workflow_dispatch met het gewone GITHUB_TOKEN mag een nieuwe run starten, dus er is geen extra
+# token nodig. Breekt de ketting, dan start het schema hieronder hem weer.
+#
+# Aanzetten:
+#   1. Settings > Environments > New environment: `klok`, met Wait timer 30 minuten.
+#   2. Variable BOTRUN_ENABLED op "true" (dezelfde schakelaar als de Bot-run).
+#   3. Eén keer Actions > Klok > Run workflow.
+# Uitzetten: BOTRUN_ENABLED op iets anders zetten; de ketting stopt dan vanzelf.
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Eén lopende en hooguit één wachtende run: een extra start vermenigvuldigt de ketting niet.
+concurrency:
+  group: klok
+  cancel-in-progress: false
+
+jobs:
+  tik:
+    if: vars.BOTRUN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: klok
+      deployment: false
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Zonder wachttijd zou de ketting zichzelf zonder pauze blijven starten.
+      - name: Controleer de wachttijd
+        id: timer
+        run: |
+          minutes=$(gh api "repos/$GH_REPO/environments/klok" \
+            --jq '[.protection_rules[]? | select(.type == "wait_timer") | .wait_timer] | max // 0')
+          if [ "${minutes:-0}" -lt 10 ]; then
+            echo "::error::Environment 'klok' heeft geen wait timer van minstens 10 minuten; de klok stopt."
+            exit 1
+          fi
+
+      - name: Start de Bot-run
+        run: gh workflow run bot-run.yml --ref "${{ github.event.repository.default_branch }}"
+
+      - name: Zet de klok opnieuw
+        if: always() && steps.timer.outcome == 'success'
+        run: |
+          for i in 1 2 3; do
+            gh workflow run klok.yml --ref "${{ github.event.repository.default_branch }}" && exit 0
+            sleep $((i * 10))
+          done
+          exit 1
