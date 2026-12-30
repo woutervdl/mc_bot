@@ -94,7 +94,7 @@ def test_one_question_per_event_and_logged_events_are_skipped():
 
 
 def test_near_certain_prices_are_dropped():
-    rows, _ = ask([market(1), market(2), market(3)], {"tok1": 0.02, "tok2": 0.97})
+    rows, _ = ask([market(1), market(2), market(3)], {"tok1": 0.01, "tok2": 0.99})
     assert [r["post_id"] for r in rows] == [3]
 
 
@@ -172,3 +172,16 @@ def test_news_never_passes_as_of(monkeypatch, capsys):
     for extra in ([], ["--before", "2026-12-01"], ["--before", "2026-11-05"]):
         assert main(["news", "x", *extra]) == 0
     assert seen == ["2026-11-13", "2026-11-13", "2026-11-05"]
+
+
+def test_tempering_is_reported_per_certainty_group():
+    assert journal.temper(0.5) == pytest.approx(0.5)
+    assert 0.05 < journal.temper(0.05) < 0.5 < journal.temper(0.95) < 0.95
+    rows = [
+        {"final": 0.1, "market_price": 0.4, "resolution": "yes"},
+        {"final": 0.05, "market_price": 0.04, "resolution": "no"},
+        {"final": 0.05, "market_price": None, "resolution": "no"},
+    ]
+    out = journal.tempering_report(rows)
+    assert (out["alles"]["questions"], out["twijfel"]["questions"], out["rest"]["questions"]) == (2, 1, 1)
+    assert out["twijfel"]["tempered_minus_final"] > 0 > out["rest"]["tempered_minus_final"]

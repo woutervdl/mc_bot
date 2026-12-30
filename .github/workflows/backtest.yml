@@ -199,5 +199,5 @@ jobs:
         run: |
           for v in "dun-$SONNET" "dun-$OPUS"; do
             metac score --journal notes/logboek/backtest.jsonl --variant "$v" --pause 0.3 > "/tmp/$v.json"
-            { echo "### $v"; echo '```json'; jq '{summary, versus_market, skipped_leaks, not_resolved}' "/tmp/$v.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "### $v"; echo '```json'; jq '{summary, versus_market, tempering, skipped_leaks, not_resolved}' "/tmp/$v.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done

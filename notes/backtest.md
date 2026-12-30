@@ -49,3 +49,13 @@ Runs 52777347081 en 52779917296. 30 vragen, dun onderzoek (alleen koppen), zelfd
   vergelijken met een Metaculus-klassement.
 - **Verbruik:** 25 vragen kostten omgerekend $10,42 aan API-prijs, waarvan $2,55 voor de Opus-schatters.
 - Sonnet 5.6 en Opus 5.6 werken in Actions op het abonnement (proefrun 52783337934, één vraag, $0,49).
+
+## Opzet ronde 2 (vastgelegd vóór de start)
+- **Probleem in ronde 1:** alleen vragen met een marktprijs tussen 5% en 95%. Op twijfelgevallen wint "dichter bij 50%"
+  bijna vanzelf, dus een deel van de 13 à 14 punten komt mogelijk door de selectie.
+- **Steekproef:** marktprijs van 2% tot 98%, verder dezelfde filters en volgorde. Alleen nieuwe vragen.
+- **Hypothese:** logit x 0,7 op de mediaan scoort beter dan de mediaan zelf. De factor staat vast in `journal.TEMPER`.
+- **Rapportage:** `metac score` geeft alle vragen samen, twijfelgevallen (marktprijs 10-90%) en de rest apart.
+- **Beslisregel:** alleen invoeren als het verschil over alle vragen samen positief is en groter dan twee standaardfouten.
+- **Aanwijzing uit ronde 1:** temperen hielp bij 23 twijfelgevallen (17 à 18 punten) en kostte ruim 13 punten bij de 3 andere vragen.
+- **Voorraad:** 92 nieuwe vragen, waarvan 69 twijfelgevallen en 23 andere.
