@@ -66,7 +66,7 @@ def test_questions_hide_outcome_and_price():
     assert set(rows[0]) == {
         "post_id", "source", "type", "title", "resolution_criteria", "as_of", "scheduled_close"
     }
-    assert rows[0]["as_of"] == "2026-11-11"
+    assert rows[0]["as_of"] == "2026-11-13"
 
 
 @pytest.mark.parametrize(
@@ -74,7 +74,7 @@ def test_questions_hide_outcome_and_price():
     [
         {"startDate": "2026-10-20T00:00:00Z"},  # vóór de kennisgrens
         {"endDate": "2027-01-05T00:00:00Z"},  # vroeg op JA uitgekomen
-        {"endDate": "2026-11-12T00:00:00Z"},  # te korte looptijd
+        {"endDate": "2026-11-15T00:00:00Z"},  # te korte looptijd
         {"outcomes": '["Up", "Down"]'},
         {"tags": [{"slug": "sports"}]},
         {"outcomePrices": '["0.5", "0.5"]'},
@@ -100,10 +100,15 @@ def test_near_certain_prices_are_dropped():
 
 def test_price_is_last_before_as_of():
     fake = FakePolymarket([market(1)], {"tok1": 0.31})
-    out = markets.PolymarketClient(fake).outcome(1, "2026-11-11")
+    out = markets.PolymarketClient(fake).outcome(1, "2026-11-13")
     assert out == {"resolution": "no", "market_price": 0.31}
-    end = int(datetime(2026, 11, 11, tzinfo=timezone.utc).timestamp())
+    end = int(datetime(2026, 11, 13, tzinfo=timezone.utc).timestamp())
     assert f"&end={end}&" in fake.urls[-1]
+
+
+def test_opening_price_is_not_used_as_benchmark():
+    out = markets.PolymarketClient(FakePolymarket([market(1)])).outcome(1, "2026-11-12")
+    assert out == {"resolution": "no", "market_price": None}
 
 
 def test_too_many_pages_is_an_error(monkeypatch):
@@ -114,12 +119,12 @@ def test_too_many_pages_is_an_error(monkeypatch):
 
 def test_http_error_is_reported():
     with pytest.raises(markets.MarketError, match="403"):
-        markets.PolymarketClient(lambda u, h: (403, b"nope")).outcome(1, "2026-11-11")
+        markets.PolymarketClient(lambda u, h: (403, b"nope")).outcome(1, "2026-11-13")
 
 
 def record(mid, variant, p):
     return {
-        "post_id": mid, "source": "polymarket", "type": "binary", "variant": variant, "as_of": "2026-11-11",
+        "post_id": mid, "source": "polymarket", "type": "binary", "variant": variant, "as_of": "2026-11-13",
         "leak": False, "estimates": {"a": p}, "final": p,
     }
 
@@ -148,3 +153,22 @@ def test_market_record_needs_as_of_and_known_source():
     del r["as_of"]
     with pytest.raises(ValidationError):
         journal.check_record(r)
+
+
+def test_news_never_passes_as_of(monkeypatch, capsys):
+    from metac import news
+
+    seen = []
+
+    class Source:
+        name = "nep"
+
+        def search(self, query, days, limit, before=None):
+            seen.append(before)
+            return []
+
+    monkeypatch.setattr(news, "get_source", lambda _name: Source())
+    monkeypatch.setenv("MC_AS_OF", "2026-11-13")
+    for extra in ([], ["--before", "2026-12-01"], ["--before", "2026-11-05"]):
+        assert main(["news", "x", *extra]) == 0
+    assert seen == ["2026-11-13", "2026-11-13", "2026-11-05"]

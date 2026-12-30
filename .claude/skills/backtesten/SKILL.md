@@ -11,7 +11,7 @@ Er wordt niets ingediend; alles gaat naar `notes/logboek/backtest.jsonl`.
 
 ## Vragen kiezen
 `metac backtest --source polymarket --limit 10` geeft uitgekomen ja/nee-vragen **zonder uitkomst en zonder prijs**,
-met `as_of`: de dag na de opening. Vragen die al in `backtest.jsonl` staan, slaat hij over. Metaculus
+met `as_of`: drie dagen na de opening, omdat de prijs van een nieuwe markt eerst niets zegt. Vragen die al in `backtest.jsonl` staan, slaat hij over. Metaculus
 (`--source metaculus`) werkt niet voor bots: die krijgen criteria en uitkomst van uitgekomen vragen niet te zien.
 
 **Kennisgrens:** neem alleen vragen die openden na de kennisgrens van elk model dat meedoet, dus van de schatters
@@ -25,12 +25,16 @@ Alles wat na `as_of` gebeurde, bestaat niet. Concreet:
    Verraadt een later toegevoegde toelichting in de criteria de uitkomst, behandel dat dan als een lek.
 2. **Nieuws** alleen met `metac news "<zoekopdracht>" --before <as_of> --days 30`. De CLI gooit artikelen van
    daarna weg.
-3. **WebSearch** alleen voor het basiscijfer (historische gegevens), met `before:<as_of>` in de zoekopdracht.
-   Open geen pagina die na `as_of` verscheen of is bijgewerkt.
+3. **Geen WebSearch.** `before:<as_of>` werkt daar niet: in de proef (30-12-2026) verraadden titels van latere
+   pagina's de uitkomst bij drie vragen. Haal het basiscijfer uit eigen kennis en zeg dat erbij. Open met WebFetch
+   alleen een artikel waarvan de datum aantoonbaar vóór `as_of` ligt.
 4. **Geen marktprijzen**: die van nu weerspiegelen de uitkomst.
-5. Hooguit vier zoekopdrachten per vraag. Een backtest draait om de rollen, niet om perfect onderzoek.
+5. **Eén vraag per sessie** waar dat kan, anders op volgorde van `as_of`. Nieuws bij een latere vraag verraadt
+   soms de uitkomst van een eerdere.
+6. Hooguit vier zoekopdrachten per vraag. Een backtest draait om de rollen, niet om perfect onderzoek.
 
 ## Lekken
+Ook `metac news` is niet waterdicht: een site kan een pagina bijwerken en de oude datum houden.
 Zie je toch iets van na `as_of` dat de uitkomst verraadt (een kop, een samenvatting, een snippet, of je weet
 het uit het gesprek), ga dan wel door maar zet `"leak": true` in de logregel en noem in één zin wat je zag.
 Weet je de uitkomst al vóór de schatters starten, sla de vraag dan over.

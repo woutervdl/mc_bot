@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -92,6 +93,9 @@ def cmd_comments(args: argparse.Namespace) -> int:
 
 def cmd_news(args: argparse.Namespace) -> int:
     source = news.get_source(args.source)
+    as_of = os.environ.get("MC_AS_OF")  # harde grens in een backtest: nooit nieuws van erna
+    if as_of:
+        args.before = min(args.before or as_of, as_of)
     if args.before:
         articles = source.search(args.query, days=args.days, limit=args.limit, before=args.before)
     else:

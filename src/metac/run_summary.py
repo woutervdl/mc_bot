@@ -51,6 +51,14 @@ def summarize(messages: list[dict], max_text: int = 1500) -> str:
         "",
         "### Commando's",
     ]
+    models = [
+        f"- {name}: invoer {u.get('inputTokens', 0)}, uitvoer {u.get('outputTokens', 0)}, cache gelezen "
+        f"{u.get('cacheReadInputTokens', 0)}, cache geschreven {u.get('cacheCreationInputTokens', 0)}, "
+        f"${u.get('costUSD', 0):.2f}"
+        for name, u in sorted((result.get("modelUsage") or {}).items())
+    ]
+    if models:
+        lines[-2:-2] = ["", "### Per model", *models]
     lines += [f"- `{_mask(c)}`" for c in commands] or ["- geen"]
     final = str(result.get("result") or "").strip()
     if final:

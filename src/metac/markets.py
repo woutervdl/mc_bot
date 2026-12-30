@@ -6,8 +6,10 @@ de schatters mogen zien van wat pas bij het scoren nodig is:
 - `questions` geeft vragen **zonder** uitkomst en zonder prijs.
 - `outcome` geeft uitkomst en marktprijs op de peildatum; alleen `metac score` gebruikt die.
 
-Peildatum (`as_of`) is de dag ná de opening. Nieuws van vóór `as_of` en de laatste
-prijs vóór `as_of` 00:00 UTC beschrijven dan hetzelfde moment.
+Peildatum (`as_of`) is drie dagen na de opening. Nieuws van vóór `as_of` en de laatste
+prijs vóór `as_of` 00:00 UTC beschrijven dan hetzelfde moment. Eerder kan niet: in de proef
+van 30 december 2026 stonden nieuwe markten het eerste etmaal vaak op een lege beginprijs
+rond 50%, die daarna zonder nieuws tientallen punten verschoof.
 
 Keuzes tegen vertekening:
 - Alleen vragen waarvan de geplande einddatum voorbij is. Anders tellen vooral vragen
@@ -36,6 +38,7 @@ PAGE_SIZE = 100
 MAX_PAGES = 40
 RETRY_WAITS = (2.0, 10.0, 30.0)
 WORKERS = 6  # dagen tegelijk ophalen
+SETTLE_DAYS = 3  # zo lang na de opening zegt de prijs pas iets
 
 # Onderwerpen die in MiniBench en het seizoenstoernooi niet of nauwelijks voorkomen.
 SKIP_TAGS = frozenset({
@@ -92,14 +95,14 @@ def resolution_of(market: dict) -> str | None:
 
 def as_of_date(market: dict) -> date | None:
     opened = _day(market.get("startDate"))
-    return opened + timedelta(days=1) if opened else None
+    return opened + timedelta(days=SETTLE_DAYS) if opened else None
 
 
 def is_suitable(market: dict, after: date, today: date, min_days: int, max_days: int) -> bool:
     as_of, end = as_of_date(market), _day(market.get("endDate"))
     if as_of is None or end is None or not _is_binary(market):
         return False
-    if as_of - timedelta(days=1) < after or end >= today or not min_days <= (end - as_of).days <= max_days:
+    if as_of - timedelta(days=SETTLE_DAYS) < after or end >= today or not min_days <= (end - as_of).days <= max_days:
         return False
     if market.get("gameStartTime") or market.get("sportsMarketType"):
         return False
@@ -235,9 +238,11 @@ class PolymarketClient:
         return out
 
     def outcome(self, market_id: int, as_of: str) -> dict:
-        """Uitkomst en marktprijs op de peildatum. Alleen voor het scoren."""
+        """Uitkomst en marktprijs op de peildatum (None als de markt toen te nieuw was). Alleen voor het scoren."""
         market = self._get(GAMMA_URL, f"/markets/{market_id}")
+        day, settled = date.fromisoformat(as_of), as_of_date(market)
+        usable = settled is not None and day >= settled
         return {
             "resolution": resolution_of(market),
-            "market_price": self.price_before(market, date.fromisoformat(as_of)),
+            "market_price": self.price_before(market, day) if usable else None,
         }
